@@ -4,15 +4,23 @@ import { cleanText } from './clean';
 import type { Source } from './sources';
 import { isHttpUrl } from './url';
 
-const parser = new Parser<unknown, { contentEncoded?: string; summary?: string }>({
-  customFields: { item: [['content:encoded', 'contentEncoded'], 'summary'] },
+const parser = new Parser<unknown, { contentEncoded?: string; summary?: string; author?: string }>({
+  customFields: { item: [['content:encoded', 'contentEncoded'], 'summary', 'author'] },
 });
 
 export interface FeedEntry {
   url: string;
   headline: string;
   body: string;
+  author: string | null;
   publishedAt: Date;
+}
+
+// dc:creator, RSS <author> or Atom <author><name>. RSS writes "email (Name)"; keep the name.
+function authorOf(entry: { creator?: string; author?: string }): string | null {
+  const raw = (entry.creator ?? entry.author ?? '').trim();
+  if (!raw) return null;
+  return raw.match(/^\S+@\S+\s+\((.+)\)$/)?.[1].trim() ?? raw;
 }
 
 // Parses a feed into cleaned entries. Entries without an http(s) link, headline or body are
@@ -41,6 +49,7 @@ export async function readFeed(
       url,
       headline,
       body,
+      author: authorOf(entry),
       publishedAt: Number.isNaN(published.getTime()) ? new Date() : published,
     });
   }

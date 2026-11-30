@@ -104,16 +104,28 @@ export default function ItemCard({
         </div>
       )}
       <p className="feed-source">
-        {entry.attribution}
-        {' · '}
-        {isHttpUrl(entry.url) ? (
-          <a href={entry.url} target="_blank" rel="noopener noreferrer" className="feed-link">
-            Read original
-          </a>
-        ) : (
-          <span>Read original</span>
-        )}
+        {[
+          entry.author && <span key="author">By {entry.author}</span>,
+          <span key="attribution">{entry.attribution}</span>,
+          isHttpUrl(entry.licenceUrl) ? (
+            <a key="licence" href={entry.licenceUrl} target="_blank" rel="noopener noreferrer license" className="feed-link">
+              {entry.licence}
+            </a>
+          ) : (
+            <span key="licence">{entry.licence}</span>
+          ),
+          isHttpUrl(entry.url) ? (
+            <a key="original" href={entry.url} target="_blank" rel="noopener noreferrer" className="feed-link">
+              Read original
+            </a>
+          ) : (
+            <span key="original">Read original</span>
+          ),
+        ]
+          .filter(Boolean)
+          .flatMap((part, i) => (i === 0 ? [part] : [<span key={`sep${i}`} aria-hidden="true">·</span>, part]))}
       </p>
+      <p className="feed-notice">Modified for language learning: words and sentences translated.</p>
     </article>
   );
 }

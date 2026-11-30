@@ -35,9 +35,14 @@
 }
 
 .feed-meta,
-.feed-source {
+.feed-source,
+.feed-notice {
   font-size: 0.875rem;
   opacity: 0.75;
+}
+
+.feed-notice {
+  margin-top: -0.75rem;
 }
 
 .feed-source {

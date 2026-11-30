@@ -93,6 +93,7 @@ export const items = pgTable(
     headline: text('headline').notNull(),
     body: text('body').notNull(),
     textHash: text('textHash').notNull(),
+    author: text('author'), // from the feed entry, when it names one
     publishedAt: timestamp('publishedAt', { withTimezone: true }).notNull(),
     fetchedAt: timestamp('fetchedAt', { withTimezone: true }).notNull().defaultNow(),
   },

@@ -28,6 +28,17 @@ describe('readFeed', () => {
     expect(entries[0].publishedAt.toISOString()).toBe('2026-11-30T10:00:00.000Z');
   });
 
+  it("carries the entry's author from dc:creator, RSS author or Atom author, else null", async () => {
+    const rss = `<?xml version="1.0"?><rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>t</title>
+      <item><title>A</title><link>https://e.com/a</link><description>Body.</description><dc:creator>Jane Smith</dc:creator></item>
+      <item><title>B</title><link>https://e.com/b</link><description>Body.</description><author>bob@example.com (Bob Jones)</author></item>
+      <item><title>C</title><link>https://e.com/c</link><description>Body.</description></item></channel></rss>`;
+    expect((await readFeed(source, rss)).entries.map((e) => e.author)).toEqual(['Jane Smith', 'Bob Jones', null]);
+    const atom = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>t</title>
+      <entry><title>C</title><link href="https://e.com/c"/><id>c</id><author><name>Carol Atom</name></author><summary>S.</summary></entry></feed>`;
+    expect((await readFeed(source, atom)).entries.map((e) => e.author)).toEqual(['Carol Atom']);
+  });
+
   it('skips links that are not http(s)', async () => {
     const feed = `<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>
       <item><title>Bad</title><link>javascript:alert(1)</link><description>Body.</description></item></channel></rss>`;

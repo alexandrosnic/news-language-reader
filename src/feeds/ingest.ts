@@ -20,7 +20,7 @@ export async function ingestSource(
   const { entries, skipped } = await readFeed(source, await fetchXml(source.feedUrl));
   const counts = { inserted: 0, updated: 0, skipped, errors: 0 };
 
-  for (const { url, headline, body, publishedAt } of entries) {
+  for (const { url, headline, body, author, publishedAt } of entries) {
     try {
       const hash = textHash(headline, body);
       // One statement: insert, or update only when the text changed. xmax = 0 marks a fresh insert.
@@ -33,11 +33,12 @@ export async function ingestSource(
           headline,
           body,
           textHash: hash,
+          author,
           publishedAt,
         })
         .onConflictDoUpdate({
           target: items.url,
-          set: { headline, body, textHash: hash },
+          set: { headline, body, textHash: hash, author },
           setWhere: sql`${items.textHash} <> excluded."textHash"`,
         })
         .returning({ inserted: sql<boolean>`(xmax = 0)` });

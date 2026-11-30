@@ -8,6 +8,9 @@ const entry: FeedEntry = {
   itemId: '3f1e2d4c-0000-4000-8000-000000000001',
   sourceName: 'Test Source',
   attribution: 'Test attribution',
+  licence: 'CC BY 4.0',
+  licenceUrl: 'https://creativecommons.org/licenses/by/4.0/',
+  author: 'Jane Smith',
   url: 'https://example.com/story',
   publishedAt: '2026-11-05T00:00:00.000Z',
   cursor: 'c',
@@ -50,11 +53,43 @@ describe('ItemCard', () => {
     expect(options?.threshold).toBe(0.5);
   });
 
+  it('shows the author when known', () => {
+    vi.stubGlobal('fetch', vi.fn());
+    render(<ItemCard {...props} />);
+    expect(screen.getByText(/By Jane Smith/)).toBeTruthy();
+  });
+
+  it('shows no author line when the author is unknown', () => {
+    vi.stubGlobal('fetch', vi.fn());
+    render(<ItemCard {...props} entry={{ ...entry, author: null }} />);
+    expect(screen.queryByText(/^By /)).toBeNull();
+  });
+
+  it('links the licence by name', () => {
+    vi.stubGlobal('fetch', vi.fn());
+    render(<ItemCard {...props} />);
+    const link = screen.getByRole('link', { name: 'CC BY 4.0' });
+    expect(link.getAttribute('href')).toBe(entry.licenceUrl);
+  });
+
+  it('names a licence without a usable address but does not link it', () => {
+    vi.stubGlobal('fetch', vi.fn());
+    render(<ItemCard {...props} entry={{ ...entry, licenceUrl: 'about:blank' }} />);
+    expect(screen.getByText('CC BY 4.0')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'CC BY 4.0' })).toBeNull();
+  });
+
+  it('says the text has been modified for language learning', () => {
+    vi.stubGlobal('fetch', vi.fn());
+    render(<ItemCard {...props} />);
+    expect(screen.getByText('Modified for language learning: words and sentences translated.')).toBeTruthy();
+  });
+
   it('never emits a non-http(s) stored URL as a link', () => {
     vi.stubGlobal('fetch', vi.fn());
     render(<ItemCard {...props} entry={{ ...entry, url: 'javascript:alert(1)' }} />);
     expect(screen.getByText('Read original')).toBeTruthy();
-    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Read original' })).toBeNull();
   });
 
   it('requests the view once when it becomes visible and renders it', async () => {

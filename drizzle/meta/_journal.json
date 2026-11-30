@@ -15,6 +15,13 @@
       "when": 1796053996918,
       "tag": "0001_translation_attempts",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796054147271,
+      "tag": "0002_item_author",
+      "breakpoints": true
     }
   ]
 }

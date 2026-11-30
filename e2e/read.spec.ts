@@ -63,6 +63,8 @@ test('read, tap a word, say Got it, and it stays foreign after reload', async ({
   await expect(first.getByText('Read original')).toHaveAttribute('href', 'https://example.com/e2e/1');
   await expect(first.getByText('E2E Test Source (fake)')).toBeVisible();
   await expect(first.getByText(/Fake attribution for tests/)).toBeVisible();
+  await expect(first.getByText('Fake licence for tests')).toBeVisible();
+  await expect(first.getByText('Modified for language learning: words and sentences translated.')).toBeVisible();
 
   const word = first.getByRole('button', { name: 'Alfa1' });
   expect((await word.boundingBox())!.height).toBeGreaterThanOrEqual(44);

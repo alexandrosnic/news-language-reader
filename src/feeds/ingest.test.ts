@@ -70,6 +70,18 @@ describe('ingestSource', () => {
     expect(rows.map((r) => r.body).sort()).toEqual(['First summary.', 'Second summary.']);
   });
 
+  it('stores the entry author when the feed names one, else null', async () => {
+    const feed = `<?xml version="1.0"?><rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>t</title>
+      <item><title>A</title><link>https://example.com/a</link><description>Body.</description><dc:creator>Jane Smith</dc:creator></item>
+      <item><title>B</title><link>https://example.com/b</link><description>Body.</description></item></channel></rss>`;
+    await run(feed);
+    const rows = await db.select().from(items);
+    expect(Object.fromEntries(rows.map((r) => [r.url, r.author]))).toEqual({
+      'https://example.com/a': 'Jane Smith',
+      'https://example.com/b': null,
+    });
+  });
+
   it('concurrent runs neither throw nor duplicate rows', async () => {
     const [a, b] = await Promise.all([run(xml), run(xml)]);
     expect(a.errors + b.errors).toBe(0);

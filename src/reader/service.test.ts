@@ -220,8 +220,8 @@ describe('reader service', () => {
       name: `Name ${id}`,
       homeLang: 'en',
       feedUrl: '',
-      licence: '',
-      licenceUrl: '',
+      licence: `Licence ${id}`,
+      licenceUrl: `https://licence.example/${id}`,
       attribution: `Attr ${id}`,
       fullText: false,
       approved: true,
@@ -244,9 +244,17 @@ describe('reader service', () => {
     await mk('b', 3);
     await mk('a', 5);
     await mk('c', 4); // not chosen
+    await db.update(items).set({ author: 'Ann Author' }).where(eq(items.url, 'https://x/a5'));
     const all = await getFeed(userId, undefined, 20, db, lookup);
     expect(all.map((e) => e.url)).toEqual(['https://x/a5', 'https://x/b3', 'https://x/a1']);
-    expect(all[0]).toMatchObject({ sourceName: 'Name a', attribution: 'Attr a' });
+    expect(all[0]).toMatchObject({
+      sourceName: 'Name a',
+      attribution: 'Attr a',
+      licence: 'Licence a',
+      licenceUrl: 'https://licence.example/a',
+      author: 'Ann Author',
+    });
+    expect(all[1].author).toBeNull();
     const page = await getFeed(userId, all[0].cursor, 1, db, lookup);
     expect(page.map((e) => e.url)).toEqual(['https://x/b3']);
   });

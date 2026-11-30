@@ -21,6 +21,9 @@ export interface FeedEntry {
   itemId: string;
   sourceName: string;
   attribution: string;
+  licence: string;
+  licenceUrl: string;
+  author: string | null;
   url: string;
   publishedAt: string;
   cursor: string; // pass the last entry's cursor as `before` to get the page after it
@@ -82,6 +85,9 @@ export async function getFeed(
     itemId: r.id,
     sourceName: known.get(r.sourceId)!.name,
     attribution: known.get(r.sourceId)!.attribution,
+    licence: known.get(r.sourceId)!.licence,
+    licenceUrl: known.get(r.sourceId)!.licenceUrl,
+    author: r.author,
     url: r.url,
     publishedAt: r.publishedAt.toISOString(),
     cursor: encodeCursor(r.publishedAt, r.id),
