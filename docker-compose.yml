@@ -10,5 +10,10 @@ services:
     volumes:
       - nlr-pgdata:/var/lib/postgresql/data
       - ./docker/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
+  mail:
+    image: axllent/mailpit:v1.31
+    ports:
+      - "1026:1025"
+      - "8026:8025"
 volumes:
   nlr-pgdata:

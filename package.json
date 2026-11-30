@@ -19,6 +19,7 @@
     "entities": "^2.2.0",
     "next": "16.4.6",
     "next-auth": "^5.0.0-beta.32",
+    "nodemailer": "^8.0.11",
     "pg": "^8.23.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
@@ -27,6 +28,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
+    "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
@@ -34,6 +36,7 @@
     "drizzle-kit": "^0.31.11",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "playwright": "^1.65.1",
     "tsx": "^4.23.15",
     "typescript": "^5",
     "vitest": "^5.1.2"

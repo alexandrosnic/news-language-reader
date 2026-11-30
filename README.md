@@ -26,3 +26,23 @@ It needs `DATABASE_URL`, `ANTHROPIC_API_KEY` and `TRANSLATE_MODEL` (read from `.
 ```cron
 */15 * * * * cd /path/to/news-language-reader && npm run ingest >> ingest.log 2>&1
 ```
+
+## Sign-in
+
+Readers sign in with an emailed link (Auth.js, database sessions); Google is optional.
+
+```bash
+cp .env.example .env     # then set AUTH_SECRET (for example: openssl rand -base64 32)
+docker compose up -d     # also starts Mailpit, a local SMTP catcher
+npm run db:migrate
+npm run dev
+```
+
+- `EMAIL_SERVER` / `EMAIL_FROM`: SMTP settings for the sign-in email. Locally they point at Mailpit
+  (SMTP on host port 1026); open http://localhost:8026 to read the emails and click the link.
+- `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET`: leave empty to hide Google sign-in. To enable it, create an
+  OAuth client in Google Cloud with redirect URI `<site>/api/auth/callback/google`.
+- Signed-out visitors to `/feed`, `/onboarding` and `/settings` go to `/`; readers without a profile go
+  to `/onboarding`. (Next.js 16 calls this convention `proxy`; the file is `src/proxy.ts`.)
+- Onboarding and settings list only approved sources (`approved: true` in `src/feeds/sources.ts`);
+  until one is approved the form says no sources are available and cannot be saved.

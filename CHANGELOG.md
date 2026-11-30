@@ -40,3 +40,10 @@
 - Added `src/feeds/run.ts` (`runPass` with injectable dependencies: one source or item failing is logged and does not stop the pass) and `scripts/ingest.ts` (`npm run ingest`, via `tsx`; exits 1 if anything errored or threw). Per-source line includes the `errors` count.
 - Added `tsx` dev dependency; README section on running the job with cron.
 - Tests in `src/feeds/plan.test.ts` and `src/feeds/run.test.ts`.
+
+## 2026-11-30 - Task 8: accounts, onboarding, settings
+- Added `src/reader/profile.ts` (`ProfileInput`, `ProfileError`, `saveProfile`, `getProfile`; optional trailing database and source-list arguments for tests) with `src/reader/profile.test.ts`.
+- Added Auth.js (`src/auth.ts`, `/api/auth/[...nextauth]`): Drizzle adapter, database sessions, email-link sign-in over SMTP, Google only when its variables are set. New dependency `nodemailer`; dev dependency `playwright` (used for a one-off scripted check, no test committed).
+- Added `src/proxy.ts` (Next.js 16 name for middleware): signed-out visitors to `/feed`, `/onboarding`, `/settings` go to `/`; readers without a profile go to `/onboarding`.
+- Added the landing page (replaces create-next-app boilerplate), onboarding, settings (`N words known`, sign out), `POST /api/profile`, shared `ProfileForm`, and a placeholder `/feed`.
+- Added a Mailpit service to `docker-compose.yml` (host ports 1026 SMTP, 8026 web), auth variables to `.env.example`, README sign-in section.
