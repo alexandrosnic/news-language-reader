@@ -103,6 +103,38 @@ describe('runSample', () => {
   });
 });
 
+describe('failure reasons and output tokens per item', () => {
+  it('counts failed attempts by reason, max_tokens included, and output tokens per item', async () => {
+    const outputs: (() => Promise<{ output: ModelOutputT; usage: typeof usage }>)[] = [
+      // item a: truncated twice -> failed, 2 x 900 output tokens billed
+      async () => {
+        throw new BadModelOutput('model stopped with max_tokens', { inputTokens: 1000, outputTokens: 900 }, 'max_tokens');
+      },
+      async () => {
+        throw new BadModelOutput('model stopped with max_tokens', { inputTokens: 1000, outputTokens: 900 }, 'max_tokens');
+      },
+      // item b: mismatch, then good -> 2 x 500
+      async () => ({ output: mismatch, usage }),
+      async () => ({ output: good, usage }),
+    ];
+    const call: UsageModelCall = () => outputs.shift()!();
+    const [cell] = await runSample({ items, home: 'en', models: ['m1'], targets: ['de'], call });
+    expect(cell.failureReasons).toEqual({ 'bad output: max_tokens': 2, mismatch: 1 });
+    expect(cell.avgOutputTokensPerItem).toBe(1400);
+    expect(cell.maxOutputTokensPerItem).toBe(1800);
+    const out = formatTables([cell]);
+    expect(out).toContain('de failures by reason: bad output: max_tokens 2, mismatch 1');
+    expect(out).toContain('de output tokens per item: avg 1400, max 1800');
+  });
+
+  it('says none when nothing failed', async () => {
+    const call: UsageModelCall = async () => ({ output: good, usage });
+    const [cell] = await runSample({ items, home: 'en', models: ['m1'], targets: ['de'], call });
+    expect(cell.failureReasons).toEqual({});
+    expect(formatTables([cell])).toContain('de failures by reason: none');
+  });
+});
+
 describe('costUsd', () => {
   it('is tokens times the table price per million, or null for a model not in the table', () => {
     const [model, p] = Object.entries(PRICES_USD_PER_MTOK)[0];

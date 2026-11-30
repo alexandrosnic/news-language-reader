@@ -5,7 +5,7 @@ import type { Lang, TranslationRecord } from '@/core/types';
 import type { Source } from '@/feeds/sources';
 import { isHttpUrl } from '@/feeds/url';
 import { ModelOutput, type ModelOutputT } from './schema';
-import { BadModelOutput, RecordMismatch, toRecord, type TokenUsage } from './translate';
+import { BadModelOutput, failureReason, RecordMismatch, toRecord, type TokenUsage } from './translate';
 
 // USD per million tokens, Anthropic first-party API. Source: the "Current Models" table of the
 // claude-api skill (cached 2026-11-03); every row below is a row of that table, none verified against
@@ -64,6 +64,11 @@ export interface CellResult {
   dropped: number;
   inputTokens: number;
   outputTokens: number;
+  // Failed attempts (retries included) by reason, e.g. 'bad output: max_tokens', 'mismatch'.
+  failureReasons: Record<string, number>;
+  // Output tokens billed per item, all its attempts together.
+  avgOutputTokensPerItem: number;
+  maxOutputTokensPerItem: number;
   costPerItem: number | null;
   results: ItemResult[];
 }
@@ -89,15 +94,25 @@ async function runCell(
     dropped: 0,
     inputTokens: 0,
     outputTokens: 0,
+    failureReasons: {},
+    avgOutputTokensPerItem: 0,
+    maxOutputTokensPerItem: 0,
     costPerItem: null,
     results: [],
   };
+  let itemOutputTokens = 0;
+  const perItem: number[] = [];
   const bill = (u: TokenUsage) => {
     cell.inputTokens += u.inputTokens;
     cell.outputTokens += u.outputTokens;
+    itemOutputTokens += u.outputTokens;
+  };
+  const failedBecause = (reason: string) => {
+    cell.failureReasons[reason] = (cell.failureReasons[reason] ?? 0) + 1;
   };
 
   for (const item of items) {
+    itemOutputTokens = 0;
     let record: TranslationRecord | null = null;
     let failure: ItemResult['failure'];
     let attempts = 0;
@@ -109,6 +124,7 @@ async function runCell(
         const parsed = ModelOutput.safeParse(output);
         if (!parsed.success) {
           failure = 'bad output';
+          failedBecause('bad output: schema');
           continue;
         }
         record = toRecord(parsed.data, item.headline, item.body, target);
@@ -120,13 +136,16 @@ async function runCell(
         if (err instanceof BadModelOutput) {
           if (err.usage) bill(err.usage);
           failure = 'bad output';
+          failedBecause(failureReason(err));
         } else if (err instanceof RecordMismatch) {
           failure = 'mismatch';
+          failedBecause(failureReason(err));
         } else {
           throw err; // an API, key or network error: stop and show it
         }
       }
     }
+    perItem.push(itemOutputTokens);
     if (record) {
       cell.translated++;
     } else {
@@ -141,6 +160,10 @@ async function runCell(
       ...(record ? {} : { failure }),
       record,
     });
+  }
+  if (perItem.length > 0) {
+    cell.avgOutputTokensPerItem = Math.round(perItem.reduce((a, b) => a + b, 0) / perItem.length);
+    cell.maxOutputTokensPerItem = Math.max(...perItem);
   }
   const total = costUsd(model, { inputTokens: cell.inputTokens, outputTokens: cell.outputTokens });
   cell.costPerItem = total === null || items.length === 0 ? null : total / items.length;
@@ -185,6 +208,13 @@ export function formatTables(cells: CellResult[]): string {
     const widths = COLUMNS.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
     const line = (r: string[]) => r.map((v, i) => v.padEnd(widths[i])).join('  ').trimEnd();
     out.push(`Model ${model}`, line(COLUMNS), ...rows.map(line));
+    for (const c of cells.filter((x) => x.model === model)) {
+      const reasons = Object.entries(c.failureReasons)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([reason, n]) => `${reason} ${n}`);
+      out.push(`${c.target} failures by reason: ${reasons.length ? reasons.join(', ') : 'none'}`);
+      out.push(`${c.target} output tokens per item: avg ${c.avgOutputTokensPerItem}, max ${c.maxOutputTokensPerItem}`);
+    }
     if (!(model in PRICES_USD_PER_MTOK)) {
       out.push(`Note: no price for ${model} in the price table, so tokens only (add it to PRICES_USD_PER_MTOK).`);
     }

@@ -24,7 +24,7 @@ describe('runPass', () => {
     expect(logs.some((l) => l.includes('source a') && l.includes('boom'))).toBe(true);
   });
 
-  it('a throwing translateItem does not stop later items or pairs', async () => {
+  it('a throwing translateItem stops its pair for this pass but not later pairs', async () => {
     const seen: string[] = [];
     const failed = await runPass({
       sources: [],
@@ -40,7 +40,7 @@ describe('runPass', () => {
       },
       log: () => {},
     });
-    expect(seen).toEqual(['i1', 'i2', 'i3']);
+    expect(seen).toEqual(['i1', 'i3']);
     expect(failed).toBe(true);
   });
 
@@ -63,6 +63,24 @@ describe('runPass', () => {
     });
     expect(withItemErrors).toBe(true);
     expect(logs).toContain('source a: 0 inserted, 0 updated, 0 skipped, 1 errors');
+  });
+
+  it("'capped' stops the pair: no later item of it is tried", async () => {
+    const seen: string[] = [];
+    const logs: string[] = [];
+    const failed = await runPass({
+      sources: [],
+      pairs: async () => [{ sourceId: 's1', targetLang: 'de' }],
+      pending: async () => ['i1', 'i2', 'i3'],
+      translate: async (id) => {
+        seen.push(id);
+        return id === 'i2' ? 'capped' : 'ok';
+      },
+      log: (l) => logs.push(l),
+    });
+    expect(seen).toEqual(['i1', 'i2']);
+    expect(failed).toBe(false);
+    expect(logs).toContain('pair s1/de: 1 ok, 0 failed, 0 fresh, 1 capped, 0 threw');
   });
 
   it("a model-level 'failed' result is not a pass failure", async () => {

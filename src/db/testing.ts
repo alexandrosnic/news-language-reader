@@ -19,7 +19,7 @@ export async function resetTestDb(): Promise<void> {
   try {
     await db.execute(sql`
       TRUNCATE "user", "account", "session", "verificationToken", profiles, user_sources,
-        items, translations, word_states, reader_items CASCADE
+        items, translations, translation_attempts, word_states, reader_items CASCADE
     `);
   } finally {
     await pool.end();

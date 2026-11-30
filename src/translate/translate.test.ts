@@ -1,10 +1,11 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { resetTestDb, testDb } from '@/db/testing';
-import { items, translations } from '@/db/schema';
+import { ITEMS_PER_SOURCE_PER_DAY } from '@/config/tuning';
+import { items, translationAttempts, translations } from '@/db/schema';
 import { textHash } from '@/feeds/clean';
 import type { ModelOutputT } from './schema';
-import { translateItem } from './translate';
+import { BadModelOutput, translateItem } from './translate';
 
 const { db, pool } = testDb();
 const headline = 'Bank raises rates';
@@ -30,6 +31,7 @@ async function insertItem(): Promise<string> {
     .returning({ id: items.id });
   return row.id;
 }
+const attempts = () => db.select().from(translationAttempts).orderBy(translationAttempts.id);
 const rowFor = async (id: string) =>
   (await db.select().from(translations).where(eq(translations.itemId, id)))[0];
 
@@ -120,11 +122,73 @@ describe('translateItem', () => {
     expect(call).not.toHaveBeenCalled();
   });
 
-  it('a non-schema failure from the model call propagates and stores nothing', async () => {
+  it('a non-schema failure from the model call propagates, stores no translation, and logs the attempt', async () => {
     const id = await insertItem();
     const call = vi.fn().mockRejectedValue(new Error('network down'));
     await expect(translateItem(id, 'de', call, db)).rejects.toThrow('network down');
     expect(call).toHaveBeenCalledTimes(1);
     expect(await rowFor(id)).toBeUndefined();
+    expect(await attempts()).toEqual([
+      expect.objectContaining({ itemId: id, targetLang: 'de', sourceId: 'test-src', outcome: 'error', reason: 'network down' }),
+    ]);
+  });
+
+  it('every model call is logged once, retries included, with the failure reason', async () => {
+    const id = await insertItem();
+    const call = vi
+      .fn()
+      .mockRejectedValueOnce(new BadModelOutput('model stopped with max_tokens', undefined, 'max_tokens'))
+      .mockResolvedValueOnce(bad);
+    expect(await translateItem(id, 'de', call, db)).toBe('failed');
+    expect((await attempts()).map((a) => [a.outcome, a.reason])).toEqual([
+      ['failed', 'bad output: max_tokens'],
+      ['failed', 'mismatch'],
+    ]);
+  });
+
+  it('logs a schema-invalid answer as bad output and a good one as ok', async () => {
+    const id = await insertItem();
+    const call = vi.fn().mockResolvedValueOnce({ sentences: 'nope' }).mockResolvedValueOnce(good);
+    expect(await translateItem(id, 'de', call, db)).toBe('ok');
+    expect((await attempts()).map((a) => [a.outcome, a.reason])).toEqual([
+      ['failed', 'bad output: schema'],
+      ['ok', null],
+    ]);
+  });
+
+  it('makes no call once the pair has used its daily attempts', async () => {
+    const id = await insertItem();
+    const now = new Date('2026-12-01T12:00:00Z');
+    await db.insert(translationAttempts).values(
+      Array.from({ length: ITEMS_PER_SOURCE_PER_DAY }, () => ({
+        itemId: id,
+        targetLang: 'de',
+        sourceId: 'test-src',
+        attemptedAt: new Date(now.getTime() - 3600_000),
+        outcome: 'ok' as const,
+      })),
+    );
+    const call = vi.fn().mockResolvedValue(good);
+    expect(await translateItem(id, 'de', call, db, now)).toBe('capped');
+    expect(call).not.toHaveBeenCalled();
+    expect(await rowFor(id)).toBeUndefined();
+  });
+
+  it('stops before the retry when the retry would pass the cap, and stores failed', async () => {
+    const id = await insertItem();
+    const now = new Date('2026-12-01T12:00:00Z');
+    await db.insert(translationAttempts).values(
+      Array.from({ length: ITEMS_PER_SOURCE_PER_DAY - 1 }, () => ({
+        itemId: id,
+        targetLang: 'de',
+        sourceId: 'test-src',
+        attemptedAt: new Date(now.getTime() - 3600_000),
+        outcome: 'ok' as const,
+      })),
+    );
+    const call = vi.fn().mockResolvedValue(bad);
+    expect(await translateItem(id, 'de', call, db, now)).toBe('failed');
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(await rowFor(id)).toMatchObject({ status: 'failed' });
   });
 });

@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { FAILED_RETRY_HOURS, ITEMS_PER_SOURCE_PER_DAY } from '@/config/tuning';
-import { items, profiles, translations, userSources, users } from '@/db/schema';
+import { items, profiles, translationAttempts, translations, userSources, users } from '@/db/schema';
 import { resetTestDb, testDb } from '@/db/testing';
 import { eq } from 'drizzle-orm';
 import { ingestSource } from './ingest';
@@ -46,6 +46,19 @@ async function seedTranslation(
     record: null,
     createdAt: opts.createdAt ?? hoursAgo(1),
   });
+}
+
+// `n` logged model calls for (sourceId, lang) at `at`. The item id is arbitrary: the log has no foreign key.
+async function seedAttempts(n: number, at: Date, lang = 'de', sourceId = 's1') {
+  await db.insert(translationAttempts).values(
+    Array.from({ length: n }, () => ({
+      itemId: '3f1e2d4c-0000-4000-8000-000000000001',
+      targetLang: lang,
+      sourceId,
+      attemptedAt: at,
+      outcome: 'ok' as const,
+    })),
+  );
 }
 
 beforeEach(resetTestDb);
@@ -112,30 +125,23 @@ describe('itemsToTranslate', () => {
     expect(ids.map((id) => urlOf.get(id))).toEqual(Array.from({ length: 30 }, (_, i) => `https://example.com/s/${i}`));
   });
 
-  it('daily cap: 28 translated today + 10 pending -> 2 ids, newest first', async () => {
-    for (let i = 0; i < ITEMS_PER_SOURCE_PER_DAY - 2; i++) {
-      const id = await seedItem(`done${i}`, 100 + i);
-      await seedTranslation(id, `h-done${i}`, { status: i % 2 ? 'ok' : 'failed', createdAt: hoursAgo(2) });
-    }
+  it('daily cap: 28 model calls in the last 24h + 10 pending -> 2 ids, newest first', async () => {
+    await seedAttempts(ITEMS_PER_SOURCE_PER_DAY - 2, hoursAgo(2));
     const pending: string[] = [];
     for (let i = 0; i < 10; i++) pending.push(await seedItem(`p${i}`, 10 + i));
     expect(await itemsToTranslate('s1', 'de', now, db)).toEqual(pending.slice(0, 2));
   });
 
-  it('translations older than 24 hours do not count against the cap', async () => {
-    for (let i = 0; i < ITEMS_PER_SOURCE_PER_DAY; i++) {
-      const id = await seedItem(`old${i}`, 100 + i);
-      await seedTranslation(id, `h-old${i}`, { createdAt: hoursAgo(30) });
-    }
+  it('calls older than 24 hours, or for another pair, do not count against the cap', async () => {
+    await seedAttempts(ITEMS_PER_SOURCE_PER_DAY, hoursAgo(25));
+    await seedAttempts(ITEMS_PER_SOURCE_PER_DAY, hoursAgo(1), 'fr');
+    await seedAttempts(ITEMS_PER_SOURCE_PER_DAY, hoursAgo(1), 'de', 's2');
     const p = await seedItem('p', 5);
     expect(await itemsToTranslate('s1', 'de', now, db)).toEqual([p]);
   });
 
-  it('returns nothing once the cap is reached', async () => {
-    for (let i = 0; i < ITEMS_PER_SOURCE_PER_DAY; i++) {
-      const id = await seedItem(`d${i}`, 100 + i);
-      await seedTranslation(id, `h-d${i}`);
-    }
+  it('returns nothing once the cap is reached, however many translation rows exist', async () => {
+    await seedAttempts(ITEMS_PER_SOURCE_PER_DAY, hoursAgo(1));
     await seedItem('p', 5);
     expect(await itemsToTranslate('s1', 'de', now, db)).toEqual([]);
   });

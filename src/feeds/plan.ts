@@ -1,8 +1,9 @@
-import { and, desc, eq, gte, sql } from 'drizzle-orm';
-import { ACTIVE_READER_DAYS, FAILED_RETRY_HOURS, ITEMS_PER_SOURCE_PER_DAY } from '@/config/tuning';
+import { and, desc, eq, gte } from 'drizzle-orm';
+import { ACTIVE_READER_DAYS, ITEMS_PER_SOURCE_PER_DAY } from '@/config/tuning';
 import type { Lang } from '@/core/types';
 import { db as defaultDb } from '@/db/client';
 import { items, profiles, translations, userSources } from '@/db/schema';
+import { attemptsInWindow, needsTranslation } from '@/translate/budget';
 
 const DAY_MS = 24 * 3600_000;
 
@@ -20,32 +21,17 @@ export async function activePairs(
   return rows as { sourceId: string; targetLang: Lang }[];
 }
 
-// Items of this source that translateItem would not treat as fresh (no row, different textHash,
-// or a failed row at least FAILED_RETRY_HOURS old), newest published first, however long ago they
-// were fetched (a newly active reader of a slow source still gets its latest items), capped so
-// rows created in the last 24h (any status: each was a model call) plus the result stay within
-// ITEMS_PER_SOURCE_PER_DAY.
+// Items of this source that translateItem would not treat as fresh (needsTranslation), newest
+// published first, however long ago they were fetched (a newly active reader of a slow source
+// still gets its latest items), at most as many as the pair's model calls left in the window
+// (ITEMS_PER_SOURCE_PER_DAY minus logged attempts; see the cost bound in src/config/tuning.ts).
 export async function itemsToTranslate(
   sourceId: string,
   targetLang: Lang,
   now: Date,
   database: typeof defaultDb = defaultDb,
 ): Promise<string[]> {
-  const dayAgo = new Date(now.getTime() - DAY_MS);
-  const retryBefore = new Date(now.getTime() - FAILED_RETRY_HOURS * 3600_000);
-
-  const [{ n }] = await database
-    .select({ n: sql<number>`count(*)::int` })
-    .from(translations)
-    .innerJoin(items, eq(items.id, translations.itemId))
-    .where(
-      and(
-        eq(items.sourceId, sourceId),
-        eq(translations.targetLang, targetLang),
-        gte(translations.createdAt, dayAgo),
-      ),
-    );
-  const room = ITEMS_PER_SOURCE_PER_DAY - n;
+  const room = ITEMS_PER_SOURCE_PER_DAY - (await attemptsInWindow(sourceId, targetLang, now, database));
   if (room <= 0) return [];
 
   const rows = await database
@@ -55,14 +41,7 @@ export async function itemsToTranslate(
       translations,
       and(eq(translations.itemId, items.id), eq(translations.targetLang, targetLang)),
     )
-    .where(
-      and(
-        eq(items.sourceId, sourceId),
-        sql`(${translations.itemId} is null
-          or ${translations.textHash} <> ${items.textHash}
-          or (${translations.status} = 'failed' and ${translations.createdAt} <= ${retryBefore}))`,
-      ),
-    )
+    .where(and(eq(items.sourceId, sourceId), needsTranslation(now)))
     .orderBy(desc(items.publishedAt), desc(items.id))
     .limit(room);
   return rows.map((r) => r.id);

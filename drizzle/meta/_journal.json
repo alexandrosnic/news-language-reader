@@ -8,6 +8,13 @@
       "when": 1796049108891,
       "tag": "0000_magenta_thundra",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796053996918,
+      "tag": "0001_translation_attempts",
+      "breakpoints": true
     }
   ]
 }

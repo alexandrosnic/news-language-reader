@@ -6,6 +6,7 @@ import {
   jsonb,
   pgTable,
   primaryKey,
+  serial,
   text,
   timestamp,
   uuid,
@@ -111,6 +112,22 @@ export const translations = pgTable(
     createdAt: timestamp('createdAt', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.itemId, t.targetLang] })],
+);
+
+// One row per model call (first try, retry, bad output or thrown error). The daily cap counts these.
+// No foreign key: the cost log outlives the items it mentions.
+export const translationAttempts = pgTable(
+  'translation_attempts',
+  {
+    id: serial('id').primaryKey(),
+    itemId: uuid('itemId').notNull(),
+    targetLang: text('targetLang').notNull(),
+    sourceId: text('sourceId').notNull(),
+    attemptedAt: timestamp('attemptedAt', { withTimezone: true }).notNull().defaultNow(),
+    outcome: text('outcome').$type<'ok' | 'failed' | 'error'>().notNull(),
+    reason: text('reason'), // short, for failed and error
+  },
+  (t) => [index('translation_attempts_pair_idx').on(t.sourceId, t.targetLang, t.attemptedAt)],
 );
 
 export const wordStates = pgTable(
