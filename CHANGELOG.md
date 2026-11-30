@@ -9,3 +9,8 @@
 ## 2026-11-30 - Task 2: choosing what is foreign
 - Added `src/core/select.ts`: `selectForReader` (new-word picking within sentence/item/pool budgets, foreign display, sentence flips, stored-choice reuse) and `plainView`.
 - Added test helpers `src/core/fixtures.ts` (`sent`, `state`) and `src/core/select.test.ts` (15 tests).
+
+## 2026-11-30 - Task 3: database
+- Added Postgres 16 `docker-compose.yml` (host port 5544; databases `nlr`, `nlr_test`), `.env.example`, Drizzle config and the first migration under `drizzle/`.
+- Added `src/db/schema.ts` (Auth.js tables as defined by `@auth/drizzle-adapter`, plus `profiles`, `user_sources`, `items`, `translations`, `word_states`, `reader_items`), `src/db/client.ts`, `src/db/testing.ts` (`resetTestDb`, refuses non-`_test` databases) and `src/db/schema.test.ts`.
+- Vitest runs files serially and applies migrations to the test database in a global setup (clear error if Postgres is down). Added `db:generate` / `db:migrate` scripts, README database section; `.gitignore` now keeps `.env.example`.
