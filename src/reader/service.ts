@@ -6,6 +6,8 @@ import { wordKey } from '@/core/types';
 import { db as defaultDb } from '@/db/client';
 import { items, profiles, readerItems, translations, userSources, wordStates } from '@/db/schema';
 import { getSource, type Source } from '@/feeds/sources';
+import { FEED_PAGE_SIZE } from '@/config/tuning';
+import { UUID } from './ids';
 
 type Db = typeof defaultDb;
 
@@ -57,8 +59,6 @@ function encodeCursor(publishedAt: Date, id: string): string {
   return Buffer.from(`${publishedAt.toISOString()}|${id}`).toString('base64url');
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 export function decodeCursor(cursor: string): { publishedAt: Date; id: string } | null {
   const [iso, id, ...rest] = Buffer.from(cursor, 'base64url').toString().split('|');
   if (rest.length > 0 || !iso || !id || !UUID.test(id)) return null;
@@ -72,7 +72,7 @@ export function decodeCursor(cursor: string): { publishedAt: Date; id: string } 
 export async function getFeed(
   userId: string,
   before?: string,
-  limit = 20,
+  limit = FEED_PAGE_SIZE,
   database: Db = defaultDb,
   lookup: (id: string) => Source | undefined = getSource,
 ): Promise<FeedEntry[]> {

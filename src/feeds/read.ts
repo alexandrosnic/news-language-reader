@@ -1,5 +1,5 @@
 import Parser from 'rss-parser';
-import { MAX_FULLTEXT_CHARS, MAX_SUMMARY_CHARS } from '@/config/tuning';
+import { FEED_FETCH_TIMEOUT_MS, MAX_FULLTEXT_CHARS, MAX_SUMMARY_CHARS } from '@/config/tuning';
 import { cleanText } from './clean';
 import type { Source } from './sources';
 import { isHttpUrl } from './url';
@@ -7,6 +7,19 @@ import { isHttpUrl } from './url';
 const parser = new Parser<unknown, { contentEncoded?: string; summary?: string; author?: string }>({
   customFields: { item: [['content:encoded', 'contentEncoded'], 'summary', 'author'] },
 });
+
+// Generic: names the software, not a person or deployment.
+const USER_AGENT = 'news-language-reader/0.1 (feed reader)';
+
+// Fetches a feed's XML, giving up after FEED_FETCH_TIMEOUT_MS. Used by ingest and the cost sample.
+export async function fetchFeed(url: string): Promise<string> {
+  const res = await fetch(url, {
+    headers: { 'user-agent': USER_AGENT },
+    signal: AbortSignal.timeout(FEED_FETCH_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`Feed ${url} returned ${res.status}`);
+  return res.text();
+}
 
 export interface FeedEntry {
   url: string;

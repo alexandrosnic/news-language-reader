@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { getSource, type Source } from '@/feeds/sources';
-import { readFeed } from '@/feeds/read';
+import { fetchFeed, readFeed } from '@/feeds/read';
 import { callModel } from '@/translate/translate';
 import { feedSource, formatTables, parseArgs, runSample, writeRecords } from '@/translate/costSample';
 
@@ -25,9 +25,7 @@ async function main() {
     throw new Error(`Source ${source.id} has no confirmed feed address (feedUrl is "${source.feedUrl}"); use --feed-url`);
   }
 
-  const res = await fetch(source.feedUrl);
-  if (!res.ok) throw new Error(`Feed ${source.feedUrl} returned ${res.status}`);
-  const { entries } = await readFeed(source, await res.text());
+  const { entries } = await readFeed(source, await fetchFeed(source.feedUrl));
   const items = entries.slice(0, args.items);
   console.log(
     `${source.id}: ${items.length} items (asked for ${args.items}), ${args.models.length} models x ${args.targets.length} targets = ${items.length * args.models.length * args.targets.length} calls`,

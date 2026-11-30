@@ -1,1 +1,2 @@
 CREATE DATABASE nlr_test;
+CREATE DATABASE nlr_e2e;

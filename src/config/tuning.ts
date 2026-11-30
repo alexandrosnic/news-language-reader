@@ -17,3 +17,5 @@ export const MAX_SUMMARY_CHARS = 1500;
 export const MAX_FULLTEXT_CHARS = 6000;
 export const FAILED_RETRY_HOURS = 24;
 export const MODEL_MAX_OUTPUT_TOKENS = 16000;
+export const FEED_PAGE_SIZE = 20;
+export const FEED_FETCH_TIMEOUT_MS = 30_000;

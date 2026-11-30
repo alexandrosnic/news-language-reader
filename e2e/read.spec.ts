@@ -2,9 +2,10 @@ import { expect, test } from '@playwright/test';
 import { eq } from 'drizzle-orm';
 import { sent } from '@/core/fixtures';
 import { items, profiles, sessions, translations, userSources, users } from '@/db/schema';
-import { testDb } from '@/db/testing';
+import { createDb } from '@/db/client';
 
-const { db, pool } = testDb();
+// The e2e database (DATABASE_URL_E2E), never npm test's; e2e/globalSetup.ts creates and migrates it.
+const { db, pool } = createDb(process.env.DATABASE_URL_E2E!);
 const USER = 'e2e-reader';
 const TOKEN = 'e2e-session-token';
 const SOURCE = 'e2e-test';

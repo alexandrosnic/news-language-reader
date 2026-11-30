@@ -3,18 +3,12 @@ import { db as defaultDb } from '@/db/client';
 import { items } from '@/db/schema';
 import { textHash } from './clean';
 import type { Source } from './sources';
-import { readFeed } from './read';
-
-async function fetchText(url: string): Promise<string> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Feed ${url} returned ${res.status}`);
-  return res.text();
-}
+import { fetchFeed, readFeed } from './read';
 
 // `database` is injectable so tests can use the test database.
 export async function ingestSource(
   source: Source,
-  fetchXml: (url: string) => Promise<string> = fetchText,
+  fetchXml: (url: string) => Promise<string> = fetchFeed,
   database: typeof defaultDb = defaultDb,
 ): Promise<{ inserted: number; updated: number; skipped: number; errors: number }> {
   const { entries, skipped } = await readFeed(source, await fetchXml(source.feedUrl));

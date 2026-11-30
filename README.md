@@ -2,9 +2,10 @@
 
 ## Database
 
-Postgres 16 runs in Docker on host port 5544 (databases `nlr` and `nlr_test`).
+Postgres 16 runs in Docker on host port 5544 (databases `nlr`, `nlr_test` and `nlr_e2e`).
 
 ```bash
+npm install                 # once, and after pulling dependency changes
 cp .env.example .env        # once
 docker compose up -d        # start Postgres
 npm run db:migrate          # apply migrations to DATABASE_URL
@@ -12,7 +13,8 @@ npm run db:generate         # after editing src/db/schema.ts, generate a migrati
 ```
 
 `npm test` applies migrations to `DATABASE_URL_TEST` itself (and fails with a message
-if Postgres is not up). Database tests run serially and only touch the `_test` database.
+if Postgres is not up). Database tests run serially and only touch the `_test` database. A run holds
+a lock on that database, so a second `npm test` started meanwhile stops at once with a message.
 
 ## Scheduled ingest
 
@@ -21,11 +23,16 @@ items for each (source, target language) pair that has an active reader, within 
 Exit code is 1 if any source or translation call errored, otherwise 0.
 
 It needs `DATABASE_URL`, `ANTHROPIC_API_KEY` and `TRANSLATE_MODEL` (read from `.env`). Run it every
-`FEED_INTERVAL_MINUTES` (15, in `src/config/tuning.ts`) with cron:
+`FEED_INTERVAL_MINUTES` (15, in `src/config/tuning.ts`) with cron, logging outside the repository:
 
 ```cron
-*/15 * * * * cd /path/to/news-language-reader && npm run ingest >> ingest.log 2>&1
+*/15 * * * * cd /path/to/news-language-reader && npm run ingest >> "$HOME/logs/news-language-reader-ingest.log" 2>&1
 ```
+
+Cost bound: at most `ITEMS_PER_SOURCE_PER_DAY` model calls per (source, target language) in any
+24 hours, retries and errors included. Every call is logged in the `translation_attempts` table and
+the cap counts those rows. A pass holds a Postgres advisory lock; a pass started while another runs
+logs that and exits 0 without doing anything. A pair whose model call throws is stopped for that pass.
 
 ## Cost sample
 
@@ -84,7 +91,8 @@ npm run dev
 
 ## End-to-end test
 
-`npm run e2e` builds the app, starts it on port 3100 against `DATABASE_URL_TEST` with `NLR_E2E=1`
+`npm run e2e` creates (if missing) and migrates its own database `DATABASE_URL_E2E` (`nlr_e2e`), builds
+the app, starts it on port 3100 against that database with `NLR_E2E=1`
 (which adds an approved fake source, `e2e-test`), seeds a signed-in reader directly in that database,
 and drives the reading screen in a phone-sized Chromium. Needs Postgres up (`docker compose up -d`)
 and, once, `npx playwright install chromium`. `npm test` does not run it.

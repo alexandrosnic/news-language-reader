@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { readFeed } from './read';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FEED_FETCH_TIMEOUT_MS } from '@/config/tuning';
+import { fetchFeed, readFeed } from './read';
 import type { Source } from './sources';
 
 const xml = readFileSync(join(__dirname, 'fixtures/sample.xml'), 'utf8');
@@ -52,5 +53,26 @@ describe('readFeed', () => {
     const feed = `<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>
       <item><title>Bad</title><link>javascript:alert(1)</link><description>Body.</description></item></channel></rss>`;
     expect(await readFeed(source, feed)).toEqual({ entries: [], skipped: 1 });
+  });
+});
+
+describe('fetchFeed', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('sends a generic User-Agent and a timeout, and returns the text', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    const fetchMock = vi.fn().mockResolvedValue(new Response('<rss/>'));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await fetchFeed('https://example.com/feed')).toBe('<rss/>');
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://example.com/feed');
+    expect(new Headers(init.headers).get('user-agent')).toMatch(/^news-language-reader\//);
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(timeout).toHaveBeenCalledWith(FEED_FETCH_TIMEOUT_MS);
+  });
+
+  it('throws on a non-2xx answer', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 503 })));
+    await expect(fetchFeed('https://example.com/feed')).rejects.toThrow('503');
   });
 });
