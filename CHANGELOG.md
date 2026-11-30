@@ -34,3 +34,9 @@
 ## 2026-11-30 - Task 6: reader service
 - Added `src/reader/service.ts`: `getFeed` (reader's `user_sources`, newest first, `publishedAt` cursor; source name and attribution via `getSource`, or a lookup function passed by tests), `viewItem` (one transaction that locks the `profiles` row, so the 20-word pool limit holds under concurrent views; plain view when the translation is missing or failed; recomputes the stored choice when the text hash changed), `recordVerdict` and `countKnown`. All take an optional trailing database argument.
 - Added `src/reader/service.test.ts` (12 tests, including a concurrency test over 8 items).
+
+## 2026-11-30 - Task 7: scheduled ingest job
+- Added `src/feeds/plan.ts`: `activePairs` (distinct source/target pairs of readers active in `ACTIVE_READER_DAYS`) and `itemsToTranslate` (items fetched in the last 24h that `translateItem` would not treat as fresh, newest first, capped by `ITEMS_PER_SOURCE_PER_DAY` minus translation rows of any status created in the last 24h). Both take an optional trailing `database` argument.
+- Added `src/feeds/run.ts` (`runPass` with injectable dependencies: one source or item failing is logged and does not stop the pass) and `scripts/ingest.ts` (`npm run ingest`, via `tsx`; exits 1 if anything errored or threw). Per-source line includes the `errors` count.
+- Added `tsx` dev dependency; README section on running the job with cron.
+- Tests in `src/feeds/plan.test.ts` and `src/feeds/run.test.ts`.
