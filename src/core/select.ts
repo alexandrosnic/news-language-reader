@@ -33,9 +33,11 @@ function eligible(c: Candidate): boolean {
   return c.confident && ELIGIBLE_POS.has(c.word.pos);
 }
 
+// The flip ratio's denominator is every distinct noun/verb/adjective/adverb candidate in the
+// sentence, confident or not, so a sentence with unsure words does not flip on a few confirmed ones.
 function isFlipped(s: SentenceRecord, index: number, stored: StoredChoice | null, states: Map<string, WordState>): boolean {
   if (stored?.flipped.includes(index)) return true;
-  const keys = new Set(s.candidates.filter(eligible).map((c) => wordKey(c.word)));
+  const keys = new Set(s.candidates.filter((c) => ELIGIBLE_POS.has(c.word.pos)).map((c) => wordKey(c.word)));
   if (keys.size === 0) return false;
   let confirmed = 0;
   for (const k of keys) if (isConfirmed(states.get(k))) confirmed++;

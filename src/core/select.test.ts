@@ -119,3 +119,20 @@ test('a word offered in one sentence and met in a flipped one is pooled only, on
   expect(r.newPooled.map(w => w.lemma)).toEqual(['ee']);
   expect(r.newUnpooled).toEqual([]);
 });
+test('flip denominator counts low-confidence candidates: one Got it among seven does not flip', () => {
+  const s = sent('Aa bb cc dd ee ff gg.', [
+    ['Aa','Ää',1],['bb','b2',2],['cc','c2',3],['dd','d2',4],['ee','e2',5],['ff','f2',6],['gg','g2',7],
+  ], { lowConfidence: ['bb','cc','dd','ee','ff','gg'] });
+  const states = new Map([['ää|aa', state('ää|aa')]]);
+  const r = selectForReader({ ...base, record: { sentences: [s] }, states });
+  expect(r.view.sentences[0].flipped).toBe(false);
+  expect(r.store.flipped).toEqual([]);
+  // the confident word with a state is foreign; low-confidence words stay in the home language
+  expect(r.view.sentences[0].segments.filter(g => g.kind === 'word').map(g => g.text)).toEqual(['Ää']);
+  expect(r.newPooled).toEqual([]);
+});
+test('names and other parts of speech are not in the flip denominator', () => {
+  const s = sent('Berlin plan the.', [['Berlin','Berlin',5,'name'],['plan','Plan',400],['the','die',1,'other']]);
+  const states = new Map([['plan|plan', state('plan|plan')]]);
+  expect(selectForReader({ ...base, record: { sentences: [s] }, states }).view.sentences[0].flipped).toBe(true);
+});
