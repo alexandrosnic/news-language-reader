@@ -3,8 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const authMock = vi.hoisted(() => vi.fn());
 const verdictMock = vi.hoisted(() => vi.fn());
 vi.mock('@/auth', () => ({ auth: authMock }));
-vi.mock('@/reader/service', () => ({ recordVerdict: verdictMock }));
+vi.mock('@/reader/service', () => {
+  class NoProfile extends Error {}
+  class WordNotOffered extends Error {}
+  return { recordVerdict: verdictMock, NoProfile, WordNotOffered };
+});
 
+import { NoProfile, WordNotOffered } from '@/reader/service';
 import { POST } from './route';
 
 const req = (body: unknown) =>
@@ -35,6 +40,20 @@ describe('POST /api/words/verdict', () => {
       'got',
       new Date().toISOString().slice(0, 10),
     );
+  });
+
+  it('signed in without a profile: 409', async () => {
+    authMock.mockResolvedValue({ user: { id: 'u1' } });
+    verdictMock.mockRejectedValue(new NoProfile('u1'));
+    const res = await POST(req(good));
+    expect(res.status).toBe(409);
+  });
+
+  it('a word the reader was never offered: 404', async () => {
+    authMock.mockResolvedValue({ user: { id: 'u1' } });
+    verdictMock.mockRejectedValue(new WordNotOffered());
+    const res = await POST(req(good));
+    expect(res.status).toBe(404);
   });
 
   it.each([

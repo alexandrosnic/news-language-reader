@@ -6,11 +6,25 @@ import type { Segment } from '@/core/types';
 import { resetTestDb, testDb } from '@/db/testing';
 import { items, profiles, readerItems, translations, userSources, users, wordStates } from '@/db/schema';
 import type { Source } from '@/feeds/sources';
-import { countKnown, getFeed, ItemNotFound, recordVerdict, viewItem } from './service';
+import { countKnown, getFeed, ItemNotFound, NoProfile, recordVerdict, viewItem, WordNotOffered } from './service';
 
 const { db, pool } = testDb();
 const T = '2026-12-01';
 const userId = 'u1';
+const source = (id: string, over: Partial<Source> = {}): Source => ({
+  id,
+  name: `Name ${id}`,
+  homeLang: 'en',
+  feedUrl: '',
+  licence: '',
+  licenceUrl: '',
+  attribution: `Attr ${id}`,
+  fullText: false,
+  approved: true,
+  ...over,
+});
+// The real source list has no approved source, so tests resolve 'src' (seedItem's source) themselves.
+const lookup = (id: string): Source | undefined => (id === 'src' ? source('src') : undefined);
 
 async function seedUser(id = userId, targetLang = 'de') {
   await db.insert(users).values({ id });
@@ -62,7 +76,7 @@ describe('reader service', () => {
   it('first view offers new words and stores the choice', async () => {
     await seedUser();
     const id = await seedItem('1');
-    const view = await viewItem(userId, id, T, db);
+    const view = await viewItem(userId, id, T, db, lookup);
     const [ri] = await db.select().from(readerItems);
     expect(ri.offers).toHaveLength(5);
     const offered = (await states()).filter((s) => s.status === 'offered');
@@ -76,8 +90,8 @@ describe('reader service', () => {
   it('second view returns the same view and adds no rows', async () => {
     await seedUser();
     const id = await seedItem('1');
-    const a = await viewItem(userId, id, T, db);
-    const b = await viewItem(userId, id, T, db);
+    const a = await viewItem(userId, id, T, db, lookup);
+    const b = await viewItem(userId, id, T, db, lookup);
     expect(b).toEqual(a);
     expect(await states()).toHaveLength(5);
     expect(await db.select().from(readerItems)).toHaveLength(1);
@@ -86,11 +100,11 @@ describe('reader service', () => {
   it('verdict moves offered to learning; word stays foreign on next view', async () => {
     await seedUser();
     const id = await seedItem('1');
-    await viewItem(userId, id, T, db);
+    await viewItem(userId, id, T, db, lookup);
     const w = { lemma: 'z10', meaning: 'wa1b0' };
     const s = await recordVerdict(userId, w, 'more', T, db);
     expect(s).toMatchObject({ status: 'learning', lastVerdict: 'more', pooled: true });
-    const view = await viewItem(userId, id, T, db);
+    const view = await viewItem(userId, id, T, db, lookup);
     expect(words(view).map((g) => g.kind === 'word' && g.key)).toContain(wordKey(w));
     const [row] = (await states()).filter((r) => r.wordKey === wordKey(w));
     expect(row.status).toBe('learning');
@@ -101,7 +115,7 @@ describe('reader service', () => {
     const ids = [];
     for (let i = 1; i <= 6; i++) ids.push(await seedItem(String(i)));
     const views = [];
-    for (const id of ids) views.push(await viewItem(userId, id, T, db));
+    for (const id of ids) views.push(await viewItem(userId, id, T, db, lookup));
     expect(await pooledOfferedCount(userId)).toBe(20);
     expect(words(views[4])).toHaveLength(0);
     expect(words(views[5])).toHaveLength(0);
@@ -111,9 +125,9 @@ describe('reader service', () => {
     await seedUser();
     const ids = [];
     for (let i = 1; i <= 6; i++) ids.push(await seedItem(String(i)));
-    for (const id of ids.slice(0, 5)) await viewItem(userId, id, T, db);
+    for (const id of ids.slice(0, 5)) await viewItem(userId, id, T, db, lookup);
     for (const j of [0, 1, 2]) await recordVerdict(userId, { lemma: `z1${j}`, meaning: `wa1b${j}` }, 'got', T, db);
-    const view = await viewItem(userId, ids[5], T, db);
+    const view = await viewItem(userId, ids[5], T, db, lookup);
     expect(words(view)).toHaveLength(3);
     expect(await pooledOfferedCount(userId)).toBe(20);
   });
@@ -122,14 +136,14 @@ describe('reader service', () => {
     await seedUser();
     const itemIds = [];
     for (let i = 1; i <= 8; i++) itemIds.push(await seedItem(String(i)));
-    await Promise.all(itemIds.map((id) => viewItem(userId, id, T, db)));
+    await Promise.all(itemIds.map((id) => viewItem(userId, id, T, db, lookup)));
     expect(await pooledOfferedCount(userId)).toBe(20);
   });
 
   it('no translation -> plain English, nothing written', async () => {
     await seedUser();
     const id = await seedItem('1', 5, { status: null });
-    const view = await viewItem(userId, id, T, db);
+    const view = await viewItem(userId, id, T, db, lookup);
     expect(view.sentences.map((s) => s.original)).toEqual(['Headline 1', 'Body 1']);
     expect(words(view)).toHaveLength(0);
     expect(await states()).toHaveLength(0);
@@ -139,7 +153,7 @@ describe('reader service', () => {
   it('failed translation -> plain English', async () => {
     await seedUser();
     const id = await seedItem('1', 5, { status: 'failed' });
-    const view = await viewItem(userId, id, T, db);
+    const view = await viewItem(userId, id, T, db, lookup);
     expect(view.sentences.map((s) => s.original)).toEqual(['Headline 1', 'Body 1']);
     expect(await states()).toHaveLength(0);
   });
@@ -147,10 +161,10 @@ describe('reader service', () => {
   it('text changed and retranslated since first view -> choice is recomputed without error', async () => {
     await seedUser();
     const id = await seedItem('1');
-    await viewItem(userId, id, T, db);
+    await viewItem(userId, id, T, db, lookup);
     await db.update(items).set({ textHash: 'changed' }).where(eq(items.id, id));
     await db.update(translations).set({ textHash: 'changed' }).where(eq(translations.itemId, id));
-    await expect(viewItem(userId, id, T, db)).resolves.toBeDefined();
+    await expect(viewItem(userId, id, T, db, lookup)).resolves.toBeDefined();
     const [ri] = await db.select().from(readerItems);
     expect(ri.textHash).toBe('changed');
   });
@@ -162,7 +176,7 @@ describe('reader service', () => {
       .update(items)
       .set({ headline: 'New headline', body: 'New body.', textHash: 'edited' })
       .where(eq(items.id, id));
-    const view = await viewItem(userId, id, T, db);
+    const view = await viewItem(userId, id, T, db, lookup);
     expect(view.sentences.map((s) => s.original)).toEqual(['New headline', 'New body.']);
     expect(words(view)).toHaveLength(0);
     expect(await states()).toHaveLength(0);
@@ -172,7 +186,7 @@ describe('reader service', () => {
   it('viewItem marks the reader active even when the item has no translation', async () => {
     await seedUser();
     const id = await seedItem('1', 5, { status: null });
-    await viewItem(userId, id, T, db);
+    await viewItem(userId, id, T, db, lookup);
     const [p] = await db.select().from(profiles);
     expect(p.lastActiveAt).not.toBeNull();
   });
@@ -188,10 +202,10 @@ describe('reader service', () => {
     await seedUser();
     const de = await seedItem('1');
     const es = await seedItem('2', 5, { lang: 'es' });
-    await viewItem(userId, de, T, db);
+    await viewItem(userId, de, T, db, lookup);
     const before = await states(userId, 'de');
     await db.update(profiles).set({ targetLang: 'es' }).where(eq(profiles.userId, userId));
-    await viewItem(userId, es, T, db);
+    await viewItem(userId, es, T, db, lookup);
     await db.update(profiles).set({ targetLang: 'de' }).where(eq(profiles.userId, userId));
     expect(await states(userId, 'de')).toEqual(before);
     expect(await states(userId, 'es')).toHaveLength(5);
@@ -199,7 +213,7 @@ describe('reader service', () => {
 
   it('viewItem throws ItemNotFound for an unknown item and writes nothing', async () => {
     await seedUser();
-    await expect(viewItem(userId, '3f1e2d4c-0000-4000-8000-000000000001', T, db)).rejects.toBeInstanceOf(ItemNotFound);
+    await expect(viewItem(userId, '3f1e2d4c-0000-4000-8000-000000000001', T, db, lookup)).rejects.toBeInstanceOf(ItemNotFound);
     expect(await db.select().from(readerItems)).toHaveLength(0);
     expect(await states()).toHaveLength(0);
   });
@@ -208,7 +222,7 @@ describe('reader service', () => {
     await seedUser();
     const id = await seedItem('1');
     await db.update(items).set({ sourceId: 'other-source' });
-    await expect(viewItem(userId, id, T, db)).rejects.toBeInstanceOf(ItemNotFound);
+    await expect(viewItem(userId, id, T, db, lookup)).rejects.toBeInstanceOf(ItemNotFound);
     expect(await db.select().from(readerItems)).toHaveLength(0);
     expect(await states()).toHaveLength(0);
   });
@@ -284,6 +298,39 @@ describe('reader service', () => {
     expect(seen[5]).toBe('https://x/older');
   });
 
+  it('getFeed leaves out a chosen source whose approval was withdrawn, or that is unknown', async () => {
+    await seedUser();
+    await db.insert(userSources).values([
+      { userId, sourceId: 'withdrawn' },
+      { userId, sourceId: 'gone' },
+    ]);
+    for (const sourceId of ['src', 'withdrawn', 'gone']) {
+      await db.insert(items).values({ sourceId, url: `https://x/${sourceId}`, headline: 'h', body: 'b', textHash: 'x', publishedAt: new Date() });
+    }
+    const look = (id: string) => (id === 'src' ? source('src') : id === 'withdrawn' ? source(id, { approved: false }) : undefined);
+    expect((await getFeed(userId, undefined, 20, db, look)).map((e) => e.url)).toEqual(['https://x/src']);
+  });
+
+  it('viewItem: an item of a withdrawn or unknown source is not found and nothing is written', async () => {
+    await seedUser();
+    const id = await seedItem('1');
+    await expect(viewItem(userId, id, T, db, (s) => source(s, { approved: false }))).rejects.toBeInstanceOf(ItemNotFound);
+    await expect(viewItem(userId, id, T, db, () => undefined)).rejects.toBeInstanceOf(ItemNotFound);
+    expect(await db.select().from(readerItems)).toHaveLength(0);
+    expect(await states()).toHaveLength(0);
+  });
+
+  it('recordVerdict refuses a word the reader was never offered and writes nothing', async () => {
+    await seedUser();
+    await expect(recordVerdict(userId, { lemma: 'Nie', meaning: 'never' }, 'got', T, db)).rejects.toBeInstanceOf(WordNotOffered);
+    expect(await states()).toHaveLength(0);
+  });
+
+  it('recordVerdict without a profile throws NoProfile', async () => {
+    await db.insert(users).values({ id: 'nobody' });
+    await expect(recordVerdict('nobody', { lemma: 'a', meaning: 'b' }, 'got', T, db)).rejects.toBeInstanceOf(NoProfile);
+  });
+
   it('getFeed rejects a malformed cursor', async () => {
     await seedUser();
     await expect(getFeed(userId, 'not-a-cursor', 20, db)).rejects.toThrow(/cursor/i);
@@ -292,7 +339,7 @@ describe('reader service', () => {
   it('countKnown counts confirmed words only', async () => {
     await seedUser();
     const id = await seedItem('1');
-    await viewItem(userId, id, T, db);
+    await viewItem(userId, id, T, db, lookup);
     await recordVerdict(userId, { lemma: 'z10', meaning: 'wa1b0' }, 'got', T, db); // confirmed
     await recordVerdict(userId, { lemma: 'z11', meaning: 'wa1b1' }, 'more', T, db); // not
     expect(await countKnown(userId, db)).toBe(1);

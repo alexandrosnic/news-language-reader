@@ -17,6 +17,28 @@ export class ItemNotFound extends Error {
   }
 }
 
+// The signed-in user has not made a profile yet.
+export class NoProfile extends Error {
+  constructor(userId: string) {
+    super(`no profile for user ${userId}`);
+    this.name = 'NoProfile';
+  }
+}
+
+// A verdict for a word this reader was never shown (no word state for it in this target language).
+export class WordNotOffered extends Error {
+  constructor() {
+    super('recordVerdict: that word was not offered to this reader');
+    this.name = 'WordNotOffered';
+  }
+}
+
+// A source counts only while it is known and approved; a withdrawn approval hides its items.
+function usable(lookup: (id: string) => Source | undefined, id: string): Source | undefined {
+  const s = lookup(id);
+  return s?.approved ? s : undefined;
+}
+
 export interface FeedEntry {
   itemId: string;
   sourceName: string;
@@ -61,7 +83,7 @@ export async function getFeed(
   const chosen = await database.select().from(userSources).where(eq(userSources.userId, userId));
   const known = new Map<string, Source>();
   for (const { sourceId } of chosen) {
-    const s = lookup(sourceId);
+    const s = usable(lookup, sourceId);
     if (s) known.set(sourceId, s);
   }
   if (known.size === 0) return [];
@@ -129,6 +151,7 @@ export async function viewItem(
   itemId: string,
   today: string,
   database: Db = defaultDb,
+  lookup: (id: string) => Source | undefined = getSource,
 ): Promise<ItemView> {
   return database.transaction(async (tx) => {
     // The row lock serialises one reader's views, so the pool count below cannot go stale.
@@ -142,7 +165,7 @@ export async function viewItem(
       .select()
       .from(userSources)
       .where(and(eq(userSources.userId, userId), eq(userSources.sourceId, item.sourceId)));
-    if (!chosen) throw new ItemNotFound(itemId);
+    if (!chosen || !usable(lookup, item.sourceId)) throw new ItemNotFound(itemId);
     const lang = profile.targetLang;
 
     const [tr] = await tx
@@ -205,14 +228,16 @@ export async function recordVerdict(
 ): Promise<WordState> {
   return database.transaction(async (tx) => {
     const [profile] = await tx.select().from(profiles).where(eq(profiles.userId, userId)).for('update');
-    if (!profile) throw new Error(`recordVerdict: no profile for user ${userId}`);
+    if (!profile) throw new NoProfile(userId);
     const lang = profile.targetLang;
     const key = wordKey(word);
     const [row] = await tx
       .select()
       .from(wordStates)
       .where(and(eq(wordStates.userId, userId), eq(wordStates.targetLang, lang), eq(wordStates.wordKey, key)));
-    const next = applyVerdict(row ? toState(row) : undefined, word, verdict, today);
+    // Only words the reader was shown have a state; anything else would create rows from thin air.
+    if (!row) throw new WordNotOffered();
+    const next = applyVerdict(toState(row), word, verdict, today);
     const values = toRow(userId, lang, next);
     await tx
       .insert(wordStates)
