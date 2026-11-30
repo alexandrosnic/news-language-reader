@@ -1,0 +1,83 @@
+import Anthropic from '@anthropic-ai/sdk';
+import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import { and, eq } from 'drizzle-orm';
+import { HOME_LANGS } from '@/config/languages';
+import type { Lang } from '@/core/types';
+import { db as defaultDb } from '@/db/client';
+import { items, translations } from '@/db/schema';
+import { getSource } from '@/feeds/sources';
+import { systemPrompt, userPrompt } from './prompt';
+import { ModelOutput, type ModelOutputT } from './schema';
+import { RecordMismatch, toRecord } from './validate';
+
+export { ModelOutput, type ModelOutputT } from './schema';
+export { RecordMismatch, toRecord } from './validate';
+
+export type ModelCall = (args: {
+  headline: string;
+  body: string;
+  home: Lang;
+  target: Lang;
+}) => Promise<ModelOutputT>;
+
+// The model answered, but not with a usable structured result.
+export class BadModelOutput extends Error {}
+
+// The only code that talks to the Anthropic SDK. Not exercised by tests (they pass a stub).
+export const defaultModelCall: ModelCall = async ({ headline, body, home, target }) => {
+  const model = process.env.TRANSLATE_MODEL;
+  if (!model) throw new Error('TRANSLATE_MODEL is not set; it names the model used for translation');
+  const client = new Anthropic(); // reads ANTHROPIC_API_KEY
+  const response = await client.messages.parse({
+    model,
+    max_tokens: 16000,
+    system: systemPrompt(home, target),
+    messages: [{ role: 'user', content: userPrompt(headline, body) }],
+    output_config: { format: zodOutputFormat(ModelOutput) },
+  });
+  if (response.stop_reason === 'max_tokens' || response.stop_reason === 'refusal') {
+    throw new BadModelOutput(`model stopped with ${response.stop_reason}`);
+  }
+  if (!response.parsed_output) throw new BadModelOutput('model output did not match the schema');
+  return response.parsed_output;
+};
+
+// `database` is injectable so tests can use the test database.
+export async function translateItem(
+  itemId: string,
+  target: Lang,
+  call: ModelCall = defaultModelCall,
+  database: typeof defaultDb = defaultDb,
+): Promise<'ok' | 'failed' | 'fresh'> {
+  const [item] = await database.select().from(items).where(eq(items.id, itemId));
+  if (!item) throw new Error(`Item ${itemId} not found`);
+
+  const [existing] = await database
+    .select({ textHash: translations.textHash })
+    .from(translations)
+    .where(and(eq(translations.itemId, itemId), eq(translations.targetLang, target)));
+  if (existing && existing.textHash === item.textHash) return 'fresh';
+
+  const home = getSource(item.sourceId)?.homeLang ?? HOME_LANGS[0];
+  let record = null;
+  for (let attempt = 0; attempt < 2 && !record; attempt++) {
+    try {
+      const raw = await call({ headline: item.headline, body: item.body, home, target });
+      const parsed = ModelOutput.safeParse(raw);
+      if (!parsed.success) continue;
+      record = toRecord(parsed.data, item.headline, item.body, target);
+    } catch (err) {
+      if (!(err instanceof RecordMismatch || err instanceof BadModelOutput)) throw err;
+    }
+  }
+
+  const status = record ? 'ok' : 'failed';
+  await database
+    .insert(translations)
+    .values({ itemId, targetLang: target, status, textHash: item.textHash, record })
+    .onConflictDoUpdate({
+      target: [translations.itemId, translations.targetLang],
+      set: { status, textHash: item.textHash, record, createdAt: new Date() },
+    });
+  return status;
+}

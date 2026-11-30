@@ -24,3 +24,8 @@
 - `cleanText` now decodes entities with the `entities` package (added as a direct dependency) instead of a six-entry table.
 - Ingest falls back to the feed `summary` (then `contentSnippet`) for the body, so Atom feeds with only a summary work.
 - Ingest is a single `insert ... on conflict (url) do update ... where textHash differs` per item; one failing item is logged and counted in a new `errors` field instead of aborting the run.
+
+## 2026-11-30 - Task 5: translation service
+- Added `src/translate/`: `schema.ts` (`ModelOutput` Zod schema), `validate.ts` (`toRecord`, `RecordMismatch`: rebuilds-the-source check, offsets from `sourceText`/`occurrence`, drops not-found / overlapping / digit / quoted candidates and candidates with blank lemma, meaning or display), `frequency.ts` (`rankOf`, lazy per-language lists), `prompt.ts` and `translate.ts` (`translateItem` with optional `call` and `database` arguments; one retry, then `failed`; default `ModelCall` uses the Anthropic SDK structured output, model from `TRANSLATE_MODEL`, untested against the live API).
+- Vendored top-50,000 frequency lists for de, es, fr, it, el from FrequencyWords (content CC BY-SA 4.0) in `data/frequency/`, with `LICENCE.md`.
+- Added dependencies `@anthropic-ai/sdk` and `zod`; `.env.example` gains `ANTHROPIC_API_KEY` and `TRANSLATE_MODEL`.

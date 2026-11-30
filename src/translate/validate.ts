@@ -1,0 +1,110 @@
+import type { Candidate, Lang, SentenceRecord, TargetToken, TranslationRecord } from '@/core/types';
+import type { ModelOutputT } from './schema';
+import { rankOf } from './frequency';
+
+export class RecordMismatch extends Error {}
+
+const collapse = (s: string) => s.replace(/\s+/g, ' ').trim();
+const isWordChar = (c: string | undefined) => c !== undefined && /[\p{L}\p{N}]/u.test(c);
+
+// Start of the occurrence-th (0-based) match of `text` in `source` that begins and ends at a word boundary.
+function findOccurrence(source: string, text: string, occurrence: number): number {
+  if (!text || occurrence < 0) return -1;
+  let seen = 0;
+  for (let i = source.indexOf(text); i !== -1; i = source.indexOf(text, i + 1)) {
+    const end = i + text.length;
+    if (isWordChar(source[i - 1]) && isWordChar(text[0])) continue;
+    if (isWordChar(source[end]) && isWordChar(text[text.length - 1])) continue;
+    if (seen === occurrence) return i;
+    seen++;
+  }
+  return -1;
+}
+
+// [openIndex, closeIndex] of each pair of quotation marks. An unpaired mark opens nothing.
+function quotedRanges(source: string): [number, number][] {
+  const ranges: [number, number][] = [];
+  const straight: number[] = [];
+  const closers: Record<string, string> = { '“': '”', '‘': '’', '«': '»' };
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i];
+    if (c === '"') {
+      straight.push(i);
+      if (straight.length === 2) {
+        ranges.push([straight[0], straight[1]]);
+        straight.length = 0;
+      }
+    } else if (c in closers) {
+      if (c === '‘' && isWordChar(source[i - 1])) continue;
+      const close = source.indexOf(closers[c], i + 1);
+      if (close !== -1) {
+        ranges.push([i, close]);
+        i = close;
+      }
+    }
+  }
+  return ranges;
+}
+
+function keptCandidates(
+  sentence: ModelOutputT['sentences'][number],
+  target: Lang,
+): Candidate[] {
+  const { source } = sentence;
+  const quoted = quotedRanges(source);
+  const kept: Candidate[] = [];
+  for (const c of sentence.candidates) {
+    if (!c.lemma.trim() || !c.meaning.trim() || !c.display.trim()) continue;
+    if (/\d/.test(c.sourceText)) continue;
+    const start = findOccurrence(source, c.sourceText, c.occurrence);
+    if (start === -1) continue;
+    const end = start + c.sourceText.length;
+    if (kept.some((k) => start < k.end && k.start < end)) continue;
+    if (quoted.some(([open, close]) => start > open && end <= close)) continue;
+    kept.push({
+      start,
+      end,
+      display: c.display,
+      word: { lemma: c.lemma, meaning: c.meaning, pos: c.pos, rank: rankOf(target, c.lemma) },
+      confident: c.confident,
+    });
+  }
+  return kept.sort((a, b) => a.start - b.start);
+}
+
+function tokens(sentence: ModelOutputT['sentences'][number], target: Lang): TargetToken[] {
+  return sentence.translation.map((t) => ({
+    text: t.text,
+    word:
+      t.lemma && t.meaning && t.pos && t.pos !== 'name'
+        ? { lemma: t.lemma, meaning: t.meaning, pos: t.pos, rank: rankOf(target, t.lemma) }
+        : null,
+  }));
+}
+
+export function toRecord(
+  out: ModelOutputT,
+  headline: string,
+  body: string,
+  target: Lang,
+): TranslationRecord {
+  for (const [part, original] of [
+    ['headline', headline],
+    ['body', body],
+  ] as const) {
+    const rebuilt = out.sentences
+      .filter((s) => s.part === part)
+      .map((s) => s.source)
+      .join(' ');
+    if (collapse(rebuilt) !== collapse(original)) {
+      throw new RecordMismatch(`${part} sentences do not rebuild the original text`);
+    }
+  }
+  const sentences: SentenceRecord[] = out.sentences.map((s) => ({
+    part: s.part,
+    source: s.source,
+    candidates: keptCandidates(s, target),
+    translation: tokens(s, target),
+  }));
+  return { sentences };
+}
