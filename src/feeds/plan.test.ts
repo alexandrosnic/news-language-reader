@@ -2,6 +2,8 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { FAILED_RETRY_HOURS, ITEMS_PER_SOURCE_PER_DAY } from '@/config/tuning';
 import { items, profiles, translations, userSources, users } from '@/db/schema';
 import { resetTestDb, testDb } from '@/db/testing';
+import { eq } from 'drizzle-orm';
+import { ingestSource } from './ingest';
 import { activePairs, itemsToTranslate } from './plan';
 
 const { db, pool } = testDb();
@@ -15,7 +17,7 @@ async function seedReader(id: string, targetLang: string, lastActiveAt: Date | n
   for (const sourceId of sourceIds) await db.insert(userSources).values({ userId: id, sourceId });
 }
 
-// Fetched `i` minutes before now, so a larger i is older.
+// Published `minutesAgo` minutes before now, so a larger value is older. fetchedAt is left to the database.
 async function seedItem(tag: string, minutesAgo = 10, hash = `h-${tag}`, sourceId = 's1') {
   const [item] = await db
     .insert(items)
@@ -26,7 +28,6 @@ async function seedItem(tag: string, minutesAgo = 10, hash = `h-${tag}`, sourceI
       body: `B ${tag}`,
       textHash: hash,
       publishedAt: new Date(now.getTime() - minutesAgo * 60_000),
-      fetchedAt: new Date(now.getTime() - minutesAgo * 60_000),
     })
     .returning();
   return item.id;
@@ -88,11 +89,27 @@ describe('itemsToTranslate', () => {
     expect(await itemsToTranslate('s1', 'de', now, db)).toEqual([old]);
   });
 
-  it('only items fetched in the last 24 hours, of this source', async () => {
+  it('items of this source however long ago they were fetched, newest published first', async () => {
+    const stale = await seedItem('stale', 25 * 60);
     const recent = await seedItem('recent', 60);
-    await seedItem('stale', 25 * 60);
+    await db.update(items).set({ fetchedAt: daysAgo(10) }).where(eq(items.id, stale));
     await seedItem('elsewhere', 5, 'h-x', 's2');
-    expect(await itemsToTranslate('s1', 'de', now, db)).toEqual([recent]);
+    expect(await itemsToTranslate('s1', 'de', now, db)).toEqual([recent, stale]);
+  });
+
+  it('a 40-entry feed ingested in one batch: the 30 newest by publication date', async () => {
+    const entries = Array.from({ length: 40 }, (_, i) => {
+      const published = new Date(now.getTime() - (i + 1) * 3600_000).toUTCString();
+      return `<item><title>Story ${i}</title><link>https://example.com/s/${i}</link><description>Body ${i}.</description><pubDate>${published}</pubDate></item>`;
+    });
+    const xml = `<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>${entries.join('')}</channel></rss>`;
+    const source = { id: 's1', name: 's1', homeLang: 'en', feedUrl: 'https://example.com/f', licence: '', licenceUrl: '', attribution: '', fullText: false, approved: true };
+    await ingestSource(source, async () => xml, db);
+    const ids = await itemsToTranslate('s1', 'de', now, db);
+    const rows = await db.select().from(items);
+    const urlOf = new Map(rows.map((r) => [r.id, r.url]));
+    expect(ITEMS_PER_SOURCE_PER_DAY).toBe(30);
+    expect(ids.map((id) => urlOf.get(id))).toEqual(Array.from({ length: 30 }, (_, i) => `https://example.com/s/${i}`));
   });
 
   it('daily cap: 28 translated today + 10 pending -> 2 ids, newest first', async () => {

@@ -144,14 +144,44 @@ describe('reader service', () => {
     expect(await states()).toHaveLength(0);
   });
 
-  it('text changed since first view -> choice is recomputed without error', async () => {
+  it('text changed and retranslated since first view -> choice is recomputed without error', async () => {
     await seedUser();
     const id = await seedItem('1');
     await viewItem(userId, id, T, db);
+    await db.update(items).set({ textHash: 'changed' }).where(eq(items.id, id));
     await db.update(translations).set({ textHash: 'changed' }).where(eq(translations.itemId, id));
     await expect(viewItem(userId, id, T, db)).resolves.toBeDefined();
     const [ri] = await db.select().from(readerItems);
     expect(ri.textHash).toBe('changed');
+  });
+
+  it('item text edited after its translation -> the current text is shown plain, nothing written', async () => {
+    await seedUser();
+    const id = await seedItem('1');
+    await db
+      .update(items)
+      .set({ headline: 'New headline', body: 'New body.', textHash: 'edited' })
+      .where(eq(items.id, id));
+    const view = await viewItem(userId, id, T, db);
+    expect(view.sentences.map((s) => s.original)).toEqual(['New headline', 'New body.']);
+    expect(words(view)).toHaveLength(0);
+    expect(await states()).toHaveLength(0);
+    expect(await db.select().from(readerItems)).toHaveLength(0);
+  });
+
+  it('viewItem marks the reader active even when the item has no translation', async () => {
+    await seedUser();
+    const id = await seedItem('1', 5, { status: null });
+    await viewItem(userId, id, T, db);
+    const [p] = await db.select().from(profiles);
+    expect(p.lastActiveAt).not.toBeNull();
+  });
+
+  it('getFeed marks the reader active', async () => {
+    await seedUser();
+    await getFeed(userId, undefined, 20, db, () => undefined);
+    const [p] = await db.select().from(profiles);
+    expect(p.lastActiveAt).not.toBeNull();
   });
 
   it('word states are per target language', async () => {

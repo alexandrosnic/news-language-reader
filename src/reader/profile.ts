@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Lang } from '@/core/types';
 import { HOME_LANGS, TARGET_LANGS } from '@/config/languages';
@@ -43,8 +43,8 @@ export async function saveProfile(
   await database.transaction(async (tx) => {
     await tx
       .insert(profiles)
-      .values({ userId, homeLang, targetLang })
-      .onConflictDoUpdate({ target: profiles.userId, set: { homeLang, targetLang } });
+      .values({ userId, homeLang, targetLang, lastActiveAt: sql`now()` })
+      .onConflictDoUpdate({ target: profiles.userId, set: { homeLang, targetLang, lastActiveAt: sql`now()` } });
     await tx.delete(userSources).where(eq(userSources.userId, userId));
     await tx.insert(userSources).values(sourceIds.map((sourceId) => ({ userId, sourceId })));
   });

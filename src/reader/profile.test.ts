@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { resetTestDb, testDb } from '@/db/testing';
-import { users, wordStates } from '@/db/schema';
+import { profiles, users, wordStates } from '@/db/schema';
 import type { Source } from '@/feeds/sources';
 import { getProfile, ProfileError, saveProfile } from './profile';
 
@@ -28,6 +28,12 @@ describe('profile', () => {
     await db.insert(users).values({ id: 'u1' });
   });
   afterAll(() => pool.end());
+
+  it('saving a profile marks the reader active', async () => {
+    await saveProfile('u1', input, db, list);
+    const [p] = await db.select().from(profiles);
+    expect(p.lastActiveAt).not.toBeNull();
+  });
 
   it('saves and reads back a profile', async () => {
     expect(await getProfile('u1', db, list)).toBeNull();

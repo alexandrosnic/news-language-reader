@@ -53,6 +53,8 @@ export async function getFeed(
 ): Promise<FeedEntry[]> {
   const after = before === undefined ? undefined : decodeCursor(before);
   if (before !== undefined && !after) throw new Error('getFeed: invalid cursor');
+  // Loading the feed counts as reading: it keeps the reader's pairs in the translation plan.
+  await database.update(profiles).set({ lastActiveAt: sql`now()` }).where(eq(profiles.userId, userId));
   const chosen = await database.select().from(userSources).where(eq(userSources.userId, userId));
   const known = new Map<string, Source>();
   for (const { sourceId } of chosen) {
@@ -126,6 +128,8 @@ export async function viewItem(
     // The row lock serialises one reader's views, so the pool count below cannot go stale.
     const [profile] = await tx.select().from(profiles).where(eq(profiles.userId, userId)).for('update');
     if (!profile) throw new Error(`viewItem: no profile for user ${userId}`);
+    // The one write on the plain-view path: the reader is active, so their pairs get translated.
+    await tx.update(profiles).set({ lastActiveAt: sql`now()` }).where(eq(profiles.userId, userId));
     const [item] = await tx.select().from(items).where(eq(items.id, itemId));
     if (!item) throw new ItemNotFound(itemId);
     const [chosen] = await tx
@@ -139,7 +143,10 @@ export async function viewItem(
       .select()
       .from(translations)
       .where(and(eq(translations.itemId, itemId), eq(translations.targetLang, lang)));
-    if (!tr || tr.status === 'failed' || !tr.record) return plainView(item.headline, item.body);
+    // A record made from older text would be shown against changed text: show the current text plain.
+    if (!tr || tr.status === 'failed' || !tr.record || tr.textHash !== item.textHash) {
+      return plainView(item.headline, item.body);
+    }
 
     const stateRows = await tx
       .select()
@@ -179,7 +186,6 @@ export async function viewItem(
     const newRows = [...fresh(result.newPooled, true), ...fresh(result.newUnpooled, false)];
     if (newRows.length > 0) await tx.insert(wordStates).values(newRows).onConflictDoNothing();
 
-    await tx.update(profiles).set({ lastActiveAt: sql`now()` }).where(eq(profiles.userId, userId));
     return result.view;
   });
 }

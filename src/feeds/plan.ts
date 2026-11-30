@@ -20,10 +20,11 @@ export async function activePairs(
   return rows as { sourceId: string; targetLang: Lang }[];
 }
 
-// Items of this source fetched in the last 24h that translateItem would not treat as fresh
-// (no row, different textHash, or a failed row at least FAILED_RETRY_HOURS old), newest first,
-// capped so rows created in the last 24h (any status: each was a model call) plus the result
-// stay within ITEMS_PER_SOURCE_PER_DAY.
+// Items of this source that translateItem would not treat as fresh (no row, different textHash,
+// or a failed row at least FAILED_RETRY_HOURS old), newest published first, however long ago they
+// were fetched (a newly active reader of a slow source still gets its latest items), capped so
+// rows created in the last 24h (any status: each was a model call) plus the result stay within
+// ITEMS_PER_SOURCE_PER_DAY.
 export async function itemsToTranslate(
   sourceId: string,
   targetLang: Lang,
@@ -57,13 +58,12 @@ export async function itemsToTranslate(
     .where(
       and(
         eq(items.sourceId, sourceId),
-        gte(items.fetchedAt, dayAgo),
         sql`(${translations.itemId} is null
           or ${translations.textHash} <> ${items.textHash}
           or (${translations.status} = 'failed' and ${translations.createdAt} <= ${retryBefore}))`,
       ),
     )
-    .orderBy(desc(items.fetchedAt), desc(items.publishedAt))
+    .orderBy(desc(items.publishedAt), desc(items.id))
     .limit(room);
   return rows.map((r) => r.id);
 }
