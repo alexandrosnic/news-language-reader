@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { and, eq } from 'drizzle-orm';
+import { FAILED_RETRY_HOURS } from '@/config/tuning';
 import { HOME_LANGS } from '@/config/languages';
 import type { Lang } from '@/core/types';
 import { db as defaultDb } from '@/db/client';
@@ -28,13 +29,27 @@ export const defaultModelCall: ModelCall = async ({ headline, body, home, target
   const model = process.env.TRANSLATE_MODEL;
   if (!model) throw new Error('TRANSLATE_MODEL is not set; it names the model used for translation');
   const client = new Anthropic(); // reads ANTHROPIC_API_KEY
-  const response = await client.messages.parse({
-    model,
-    max_tokens: 16000,
-    system: systemPrompt(home, target),
-    messages: [{ role: 'user', content: userPrompt(headline, body) }],
-    output_config: { format: zodOutputFormat(ModelOutput) },
-  });
+  let response;
+  try {
+    response = await client.messages.parse({
+      model,
+      max_tokens: 16000,
+      system: systemPrompt(home, target),
+      messages: [{ role: 'user', content: userPrompt(headline, body) }],
+      output_config: { format: zodOutputFormat(ModelOutput) },
+    });
+  } catch (err) {
+    // The SDK throws a plain AnthropicError ("Failed to parse structured output ...") when the text is
+    // not JSON or does not match the schema. HTTP/connection errors are APIError subclasses: not ours.
+    if (
+      err instanceof Anthropic.AnthropicError &&
+      !(err instanceof Anthropic.APIError) &&
+      err.message.startsWith('Failed to parse structured output')
+    ) {
+      throw new BadModelOutput(err.message);
+    }
+    throw err;
+  }
   if (response.stop_reason === 'max_tokens' || response.stop_reason === 'refusal') {
     throw new BadModelOutput(`model stopped with ${response.stop_reason}`);
   }
@@ -48,15 +63,25 @@ export async function translateItem(
   target: Lang,
   call: ModelCall = defaultModelCall,
   database: typeof defaultDb = defaultDb,
+  now: Date = new Date(),
 ): Promise<'ok' | 'failed' | 'fresh'> {
   const [item] = await database.select().from(items).where(eq(items.id, itemId));
   if (!item) throw new Error(`Item ${itemId} not found`);
 
   const [existing] = await database
-    .select({ textHash: translations.textHash })
+    .select({
+      textHash: translations.textHash,
+      status: translations.status,
+      createdAt: translations.createdAt,
+    })
     .from(translations)
     .where(and(eq(translations.itemId, itemId), eq(translations.targetLang, target)));
-  if (existing && existing.textHash === item.textHash) return 'fresh';
+  if (existing && existing.textHash === item.textHash) {
+    const failedRecently =
+      existing.status === 'failed' &&
+      now.getTime() - existing.createdAt.getTime() < FAILED_RETRY_HOURS * 3600_000;
+    if (existing.status === 'ok' || failedRecently) return 'fresh';
+  }
 
   const home = getSource(item.sourceId)?.homeLang ?? HOME_LANGS[0];
   let record = null;
@@ -74,10 +99,10 @@ export async function translateItem(
   const status = record ? 'ok' : 'failed';
   await database
     .insert(translations)
-    .values({ itemId, targetLang: target, status, textHash: item.textHash, record })
+    .values({ itemId, targetLang: target, status, textHash: item.textHash, record, createdAt: now })
     .onConflictDoUpdate({
       target: [translations.itemId, translations.targetLang],
-      set: { status, textHash: item.textHash, record, createdAt: new Date() },
+      set: { status, textHash: item.textHash, record, createdAt: now },
     });
   return status;
 }

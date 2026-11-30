@@ -123,4 +123,37 @@ describe('toRecord', () => {
     expect(t.map((x) => x.word?.lemma ?? null)).toEqual([null, 'Bank', null, null, null, null]);
     expect(t[1].word).toMatchObject({ meaning: 'bank', pos: 'noun' });
   });
+
+  describe('quotations across sentences', () => {
+    const run = (sources: string[], cs: Cand[][]) => {
+      const o: ModelOutputT = {
+        sentences: sources.map((source, i) => ({
+          part: 'body' as const,
+          source,
+          candidates: cs[i],
+          translation: [],
+        })),
+      };
+      o.sentences.unshift({ part: 'headline', source: h, candidates: [], translation: [] });
+      return toRecord(o, h, sources.join(' '), 'de').sentences.slice(1).map((s) => s.candidates.map((c) => c.word.lemma));
+    };
+
+    it('drops candidates inside a quotation spanning two sentences', () => {
+      const r = run(
+        ['He said "Rates will rise.', 'Banks will fail." Then left.'],
+        [[cand('Rates', { lemma: 'R' }), cand('said', { lemma: 'S' })], [cand('Banks', { lemma: 'B' }), cand('left', { lemma: 'L' })]],
+      );
+      expect(r).toEqual([['S'], ['L']]);
+    });
+
+    it('an unpaired mark opens nothing', () => {
+      const r = run(['He said "Rates will rise.', 'Banks will fail.'], [[cand('Rates', { lemma: 'R' })], [cand('Banks', { lemma: 'B' })]]);
+      expect(r).toEqual([['R'], ['B']]);
+    });
+
+    it('drops a candidate straddling a quotation boundary', () => {
+      const r = run(['He said "rates will rise" soon.'], [[cand('said "rates', { lemma: 'X' }), cand('soon', { lemma: 'Y' })]]);
+      expect(r).toEqual([['Y']]);
+    });
+  });
 });

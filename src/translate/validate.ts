@@ -1,4 +1,4 @@
-import type { Candidate, Lang, SentenceRecord, TargetToken, TranslationRecord } from '@/core/types';
+import type { Candidate, Lang, Part, SentenceRecord, TargetToken, TranslationRecord } from '@/core/types';
 import type { ModelOutputT } from './schema';
 import { rankOf } from './frequency';
 
@@ -46,12 +46,15 @@ function quotedRanges(source: string): [number, number][] {
   return ranges;
 }
 
+// `quoted` and `base` are in the coordinates of the whole part (its sentences joined with single
+// spaces), so a quotation can span sentences. A candidate touching a quotation at all is dropped.
 function keptCandidates(
   sentence: ModelOutputT['sentences'][number],
   target: Lang,
+  quoted: [number, number][],
+  base: number,
 ): Candidate[] {
   const { source } = sentence;
-  const quoted = quotedRanges(source);
   const kept: Candidate[] = [];
   for (const c of sentence.candidates) {
     if (!c.lemma.trim() || !c.meaning.trim() || !c.display.trim()) continue;
@@ -60,7 +63,7 @@ function keptCandidates(
     if (start === -1) continue;
     const end = start + c.sourceText.length;
     if (kept.some((k) => start < k.end && k.start < end)) continue;
-    if (quoted.some(([open, close]) => start > open && end <= close)) continue;
+    if (quoted.some(([open, close]) => base + start <= close && open < base + end)) continue;
     kept.push({
       start,
       end,
@@ -82,6 +85,12 @@ function tokens(sentence: ModelOutputT['sentences'][number], target: Lang): Targ
   }));
 }
 
+const partText = (out: ModelOutputT, part: Part) =>
+  out.sentences
+    .filter((s) => s.part === part)
+    .map((s) => s.source)
+    .join(' ');
+
 export function toRecord(
   out: ModelOutputT,
   headline: string,
@@ -92,19 +101,24 @@ export function toRecord(
     ['headline', headline],
     ['body', body],
   ] as const) {
-    const rebuilt = out.sentences
-      .filter((s) => s.part === part)
-      .map((s) => s.source)
-      .join(' ');
-    if (collapse(rebuilt) !== collapse(original)) {
+    if (collapse(partText(out, part)) !== collapse(original)) {
       throw new RecordMismatch(`${part} sentences do not rebuild the original text`);
     }
   }
-  const sentences: SentenceRecord[] = out.sentences.map((s) => ({
-    part: s.part,
-    source: s.source,
-    candidates: keptCandidates(s, target),
-    translation: tokens(s, target),
-  }));
+  const quoted = {
+    headline: quotedRanges(partText(out, 'headline')),
+    body: quotedRanges(partText(out, 'body')),
+  };
+  const offsets = { headline: 0, body: 0 };
+  const sentences: SentenceRecord[] = out.sentences.map((s) => {
+    const base = offsets[s.part];
+    offsets[s.part] += s.source.length + 1;
+    return {
+      part: s.part,
+      source: s.source,
+      candidates: keptCandidates(s, target, quoted[s.part], base),
+      translation: tokens(s, target),
+    };
+  });
   return { sentences };
 }

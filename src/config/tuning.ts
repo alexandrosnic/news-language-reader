@@ -9,3 +9,4 @@ export const ITEMS_PER_SOURCE_PER_DAY = 30;
 export const ACTIVE_READER_DAYS = 14;
 export const MAX_SUMMARY_CHARS = 1500;
 export const MAX_FULLTEXT_CHARS = 6000;
+export const FAILED_RETRY_HOURS = 24;
