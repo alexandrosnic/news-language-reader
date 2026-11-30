@@ -98,3 +98,24 @@ test('plainView returns headline and body as plain text', () => {
     { part: 'headline', flipped: false, original: 'H', segments: [{ kind: 'text', text: 'H' }] },
     { part: 'body', flipped: false, original: 'B', segments: [{ kind: 'text', text: 'B' }] }]);
 });
+test('budget cut: equal ranks are decided by sentence order, not character offset', () => {
+  const s1 = sent('Aaa bbb.', [['bbb','Bb',5]]); // offset 4
+  const s2 = sent('ccc.', [['ccc','Cc',5]]); // offset 0
+  const r = selectForReader({ ...base, record: { sentences: [s1, s2] }, pooledOfferedCount: 19 });
+  expect(r.store.offers).toEqual(['bb|bbb']);
+});
+test('budget cut: null ranks are decided by sentence order, not character offset', () => {
+  const s1 = sent('Aaa bbb.', [['bbb','Bb',null]]);
+  const s2 = sent('ccc.', [['ccc','Cc',null]]);
+  const r = selectForReader({ ...base, record: { sentences: [s1, s2] }, pooledOfferedCount: 19 });
+  expect(r.store.offers).toEqual(['bb|bbb']);
+});
+test('a word offered in one sentence and met in a flipped one is pooled only, once', () => {
+  const five = sent('A b c d e.', [['A','Ä',1],['b','bb',2],['c','cc',3],['d','dd',4],['e','ee',5]]);
+  const other = sent('Another e.', [['e','ee',5]]);
+  const states = new Map(five.candidates.slice(0, 4).map(c => [wordKey(c.word), state(wordKey(c.word))]));
+  const r = selectForReader({ ...base, record: { sentences: [five, other] }, states });
+  expect(r.view.sentences[0].flipped).toBe(true);
+  expect(r.newPooled.map(w => w.lemma)).toEqual(['ee']);
+  expect(r.newUnpooled).toEqual([]);
+});

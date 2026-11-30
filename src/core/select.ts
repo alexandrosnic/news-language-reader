@@ -84,7 +84,7 @@ export function selectForReader(input: SelectInput): SelectResult {
     });
     const kept = picked
       .map((p, order) => ({ ...p, order }))
-      .sort((a, b) => byRank(a.c, b.c) || a.sentence - b.sentence)
+      .sort((a, b) => (a.c.word.rank ?? Infinity) - (b.c.word.rank ?? Infinity) || a.sentence - b.sentence)
       .slice(0, budget)
       .sort((a, b) => a.order - b.order);
     offers = kept.map((p) => wordKey(p.c.word));
@@ -114,7 +114,7 @@ export function selectForReader(input: SelectInput): SelectResult {
           meaning: t.word.meaning,
           due: isDue(st, today),
         });
-        if (!st && !unpooledSeen.has(key)) {
+        if (!st && !offered.has(key) && !unpooledSeen.has(key)) {
           unpooledSeen.add(key);
           newUnpooled.push(t.word);
         }
