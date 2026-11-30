@@ -200,8 +200,38 @@ describe('reader service', () => {
     const all = await getFeed(userId, undefined, 20, db, lookup);
     expect(all.map((e) => e.url)).toEqual(['https://x/a5', 'https://x/b3', 'https://x/a1']);
     expect(all[0]).toMatchObject({ sourceName: 'Name a', attribution: 'Attr a' });
-    const page = await getFeed(userId, all[0].publishedAt, 1, db, lookup);
+    const page = await getFeed(userId, all[0].cursor, 1, db, lookup);
     expect(page.map((e) => e.url)).toEqual(['https://x/b3']);
+  });
+
+  it('getFeed pages items that share a timestamp without skipping or repeating any', async () => {
+    await seedUser();
+    const lookup = (id: string): Source | undefined =>
+      id === 'a'
+        ? { id, name: 'A', homeLang: 'en', feedUrl: '', licence: '', licenceUrl: '', attribution: 'A', fullText: false, approved: true }
+        : undefined;
+    await db.insert(userSources).values({ userId, sourceId: 'a' });
+    const same = new Date(Date.UTC(2026, 10, 5));
+    for (let i = 0; i < 5; i++) {
+      await db.insert(items).values({ sourceId: 'a', url: `https://x/same${i}`, headline: 'h', body: 'b', textHash: 'x', publishedAt: same });
+    }
+    await db.insert(items).values({ sourceId: 'a', url: 'https://x/older', headline: 'h', body: 'b', textHash: 'x', publishedAt: new Date(Date.UTC(2026, 10, 4)) });
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let guard = 0; guard < 10; guard++) {
+      const page = await getFeed(userId, cursor, 2, db, lookup);
+      if (page.length === 0) break;
+      seen.push(...page.map((e) => e.url));
+      cursor = page[page.length - 1].cursor;
+    }
+    expect(seen).toHaveLength(6);
+    expect(new Set(seen).size).toBe(6);
+    expect(seen[5]).toBe('https://x/older');
+  });
+
+  it('getFeed rejects a malformed cursor', async () => {
+    await seedUser();
+    await expect(getFeed(userId, 'not-a-cursor', 20, db)).rejects.toThrow(/cursor/i);
   });
 
   it('countKnown counts confirmed words only', async () => {

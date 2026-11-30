@@ -1,0 +1,179 @@
+.feed-main {
+  width: 100%;
+  max-width: 36rem;
+  margin: 0 auto;
+  padding: 1rem 1rem 4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.feed-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.feed-link {
+  text-decoration: underline;
+}
+
+.feed-settings {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.feed-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-bottom: 1.5rem;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  overflow-wrap: anywhere;
+}
+
+.feed-meta,
+.feed-source {
+  font-size: 0.875rem;
+  opacity: 0.75;
+}
+
+.feed-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.5rem;
+}
+
+.feed-source .feed-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.feed-headline {
+  font-size: 1.375rem;
+  line-height: 2;
+}
+
+.feed-body {
+  font-size: 1.125rem;
+  line-height: 2;
+}
+
+.feed-placeholder {
+  min-height: 12rem;
+}
+
+.feed-end {
+  min-height: 1px;
+}
+
+/* Foreign words: real buttons that read as part of the text. Each is 44px tall, and the
+   negative vertical margin keeps that height out of the line box, so the text flow is undisturbed. */
+.feed-word {
+  display: inline-block;
+  min-height: 44px;
+  margin: -8px 0;
+  padding: 0 0.05em;
+  font: inherit;
+  line-height: 1.2;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  text-decoration: underline dotted;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.feed-word--due {
+  text-decoration-style: solid;
+  font-weight: 700;
+}
+
+.feed-word:focus-visible,
+.feed-flip:focus-visible,
+.feed-popover button:focus-visible,
+.feed-retry:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}
+
+.feed-flip {
+  display: inline-block;
+  min-width: 44px;
+  min-height: 44px;
+  margin: -12px 0;
+  vertical-align: middle;
+  font: inherit;
+  font-size: 0.875rem;
+  color: inherit;
+  opacity: 0.7;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.feed-original {
+  display: block;
+  font-size: 1rem;
+  line-height: 1.5;
+  opacity: 0.8;
+  padding: 0.25rem 0 0.5rem;
+}
+
+.feed-retry,
+.feed-popover button {
+  min-height: 44px;
+  padding: 0 1rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--background);
+  background: var(--foreground);
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.feed-popover button:disabled {
+  opacity: 0.4;
+}
+
+.feed-popover {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-width: 36rem;
+  margin: 0 auto;
+  padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom));
+  font-size: 1.125rem;
+  line-height: 1.4;
+  font-weight: 400;
+  color: var(--foreground);
+  background: var(--background);
+  border-top: 2px solid var(--foreground);
+  box-shadow: 0 -4px 16px rgb(0 0 0 / 0.2);
+}
+
+.feed-popover-actions {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.feed-popover-actions button {
+  flex: 1;
+}
+
+.feed-popover-error {
+  border-left: 4px solid currentColor;
+  padding-left: 0.75rem;
+  font-size: 1rem;
+}

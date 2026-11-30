@@ -46,3 +46,10 @@ npm run dev
   to `/onboarding`. (Next.js 16 calls this convention `proxy`; the file is `src/proxy.ts`.)
 - Onboarding and settings list only approved sources (`approved: true` in `src/feeds/sources.ts`);
   until one is approved the form says no sources are available and cannot be saved.
+
+## End-to-end test
+
+`npm run e2e` builds the app, starts it on port 3100 against `DATABASE_URL_TEST` with `NLR_E2E=1`
+(which adds an approved fake source, `e2e-test`), seeds a signed-in reader directly in that database,
+and drives the reading screen in a phone-sized Chromium. Needs Postgres up (`docker compose up -d`)
+and, once, `npx playwright install chromium`. `npm test` does not run it.

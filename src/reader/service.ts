@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
 import { applyVerdict, isConfirmed } from '@/core/schedule';
 import { plainView, selectForReader } from '@/core/select';
 import type { ItemView, StoredChoice, Verdict, WordRef, WordState } from '@/core/types';
@@ -15,9 +15,26 @@ export interface FeedEntry {
   attribution: string;
   url: string;
   publishedAt: string;
+  cursor: string; // pass the last entry's cursor as `before` to get the page after it
 }
 
-// The reader's chosen sources, newest first. `before` is a publishedAt cursor (ISO string).
+// Opaque cursor: base64url of "<publishedAt ISO>|<item id>". Entries are ordered by
+// (publishedAt, id) descending, so the pair is a total order and ties never skip an item.
+function encodeCursor(publishedAt: Date, id: string): string {
+  return Buffer.from(`${publishedAt.toISOString()}|${id}`).toString('base64url');
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function decodeCursor(cursor: string): { publishedAt: Date; id: string } | null {
+  const [iso, id, ...rest] = Buffer.from(cursor, 'base64url').toString().split('|');
+  if (rest.length > 0 || !iso || !id || !UUID.test(id)) return null;
+  const publishedAt = new Date(iso);
+  if (Number.isNaN(publishedAt.getTime()) || publishedAt.toISOString() !== iso) return null;
+  return { publishedAt, id };
+}
+
+// The reader's chosen sources, newest first. `before` is the `cursor` of the last entry seen.
 // `lookup` resolves a source id; tests pass their own because the real list has no approved source.
 export async function getFeed(
   userId: string,
@@ -26,6 +43,8 @@ export async function getFeed(
   database: Db = defaultDb,
   lookup: (id: string) => Source | undefined = getSource,
 ): Promise<FeedEntry[]> {
+  const after = before === undefined ? undefined : decodeCursor(before);
+  if (before !== undefined && !after) throw new Error('getFeed: invalid cursor');
   const chosen = await database.select().from(userSources).where(eq(userSources.userId, userId));
   const known = new Map<string, Source>();
   for (const { sourceId } of chosen) {
@@ -39,10 +58,15 @@ export async function getFeed(
     .where(
       and(
         inArray(items.sourceId, [...known.keys()]),
-        before ? lt(items.publishedAt, new Date(before)) : undefined,
+        after
+          ? or(
+              lt(items.publishedAt, after.publishedAt),
+              and(eq(items.publishedAt, after.publishedAt), lt(items.id, after.id)),
+            )
+          : undefined,
       ),
     )
-    .orderBy(desc(items.publishedAt))
+    .orderBy(desc(items.publishedAt), desc(items.id))
     .limit(limit);
   return rows.map((r) => ({
     itemId: r.id,
@@ -50,6 +74,7 @@ export async function getFeed(
     attribution: known.get(r.sourceId)!.attribution,
     url: r.url,
     publishedAt: r.publishedAt.toISOString(),
+    cursor: encodeCursor(r.publishedAt, r.id),
   }));
 }
 

@@ -1,3 +1,4 @@
+import { HOME_LANGS } from '@/config/languages';
 import type { Lang } from '@/core/types';
 
 export interface Source {
@@ -13,7 +14,7 @@ export interface Source {
 }
 
 // Candidates only: the product owner approves sources later (approved stays false until then).
-export const SOURCES: Source[] = [
+const SOURCE_CANDIDATES: Source[] = [
   {
     id: 'wikinews-en',
     name: 'Wikinews (English)',
@@ -32,6 +33,24 @@ export const SOURCES: Source[] = [
     fullText: false,
     approved: false,
   },
+];
+
+// Fixture for the end-to-end test only: present when NLR_E2E=1, never in production.
+const E2E_SOURCE: Source = {
+  id: 'e2e-test',
+  name: 'E2E Test Source (fake)',
+  homeLang: HOME_LANGS[0],
+  feedUrl: 'about:blank',
+  licence: 'Fake licence for tests',
+  licenceUrl: 'about:blank',
+  attribution: 'Fake attribution for tests',
+  fullText: false,
+  approved: true,
+};
+
+export const SOURCES: Source[] = [
+  ...SOURCE_CANDIDATES,
+  ...(process.env.NLR_E2E === '1' ? [E2E_SOURCE] : []),
 ];
 
 export function approvedFor(sources: Source[], homeLang: Lang): Source[] {
