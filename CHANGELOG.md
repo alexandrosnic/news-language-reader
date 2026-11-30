@@ -14,3 +14,8 @@
 - Added Postgres 16 `docker-compose.yml` (host port 5544; databases `nlr`, `nlr_test`), `.env.example`, Drizzle config and the first migration under `drizzle/`.
 - Added `src/db/schema.ts` (Auth.js tables as defined by `@auth/drizzle-adapter`, plus `profiles`, `user_sources`, `items`, `translations`, `word_states`, `reader_items`), `src/db/client.ts`, `src/db/testing.ts` (`resetTestDb`, refuses non-`_test` databases) and `src/db/schema.test.ts`.
 - Vitest runs files serially and applies migrations to the test database in a global setup (clear error if Postgres is down). Added `db:generate` / `db:migrate` scripts, README database section; `.gitignore` now keeps `.env.example`.
+
+## 2026-11-30 - Task 4: sources and feed ingestion
+- Added `src/feeds/sources.ts` (`Source`, `SOURCES`, `sourcesFor`, `getSource`, pure `approvedFor(list, lang)`), `src/feeds/clean.ts` (`cleanText`, `textHash`) and `src/feeds/ingest.ts` (`ingestSource`, upsert by url via rss-parser; optional third `database` argument for tests).
+- English Wikinews is the one candidate source, `approved: false`. Licence (CC BY 4.0) filled from Wikinews:Copyright; feed address and `fullText` left as `TODO: verify` because the documented `Special:NewsFeed` address no longer exists on the live site.
+- Added `rss-parser` dependency, fixture `src/feeds/fixtures/sample.xml` and tests.
