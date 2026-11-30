@@ -19,3 +19,8 @@
 - Added `src/feeds/sources.ts` (`Source`, `SOURCES`, `sourcesFor`, `getSource`, pure `approvedFor(list, lang)`), `src/feeds/clean.ts` (`cleanText`, `textHash`) and `src/feeds/ingest.ts` (`ingestSource`, upsert by url via rss-parser; optional third `database` argument for tests).
 - English Wikinews is the one candidate source, `approved: false`. Licence (CC BY 4.0) filled from Wikinews:Copyright; feed address and `fullText` left as `TODO: verify` because the documented `Special:NewsFeed` address no longer exists on the live site.
 - Added `rss-parser` dependency, fixture `src/feeds/fixtures/sample.xml` and tests.
+
+## 2026-11-30 - Task 4 fix round 1
+- `cleanText` now decodes entities with the `entities` package (added as a direct dependency) instead of a six-entry table.
+- Ingest falls back to the feed `summary` (then `contentSnippet`) for the body, so Atom feeds with only a summary work.
+- Ingest is a single `insert ... on conflict (url) do update ... where textHash differs` per item; one failing item is logged and counted in a new `errors` field instead of aborting the run.
