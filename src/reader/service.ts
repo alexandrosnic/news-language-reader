@@ -1,0 +1,186 @@
+import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
+import { applyVerdict, isConfirmed } from '@/core/schedule';
+import { plainView, selectForReader } from '@/core/select';
+import type { ItemView, StoredChoice, Verdict, WordRef, WordState } from '@/core/types';
+import { wordKey } from '@/core/types';
+import { db as defaultDb } from '@/db/client';
+import { items, profiles, readerItems, translations, userSources, wordStates } from '@/db/schema';
+import { getSource, type Source } from '@/feeds/sources';
+
+type Db = typeof defaultDb;
+
+export interface FeedEntry {
+  itemId: string;
+  sourceName: string;
+  attribution: string;
+  url: string;
+  publishedAt: string;
+}
+
+// The reader's chosen sources, newest first. `before` is a publishedAt cursor (ISO string).
+// `lookup` resolves a source id; tests pass their own because the real list has no approved source.
+export async function getFeed(
+  userId: string,
+  before?: string,
+  limit = 20,
+  database: Db = defaultDb,
+  lookup: (id: string) => Source | undefined = getSource,
+): Promise<FeedEntry[]> {
+  const chosen = await database.select().from(userSources).where(eq(userSources.userId, userId));
+  const known = new Map<string, Source>();
+  for (const { sourceId } of chosen) {
+    const s = lookup(sourceId);
+    if (s) known.set(sourceId, s);
+  }
+  if (known.size === 0) return [];
+  const rows = await database
+    .select()
+    .from(items)
+    .where(
+      and(
+        inArray(items.sourceId, [...known.keys()]),
+        before ? lt(items.publishedAt, new Date(before)) : undefined,
+      ),
+    )
+    .orderBy(desc(items.publishedAt))
+    .limit(limit);
+  return rows.map((r) => ({
+    itemId: r.id,
+    sourceName: known.get(r.sourceId)!.name,
+    attribution: known.get(r.sourceId)!.attribution,
+    url: r.url,
+    publishedAt: r.publishedAt.toISOString(),
+  }));
+}
+
+function toState(r: typeof wordStates.$inferSelect): WordState {
+  return {
+    key: r.wordKey,
+    lemma: r.lemma,
+    meaning: r.meaning,
+    status: r.status,
+    step: r.step,
+    dueOn: r.dueOn,
+    gotItCount: r.gotItCount,
+    lastVerdict: r.lastVerdict,
+    pooled: r.pooled,
+  };
+}
+
+function toRow(userId: string, targetLang: string, s: WordState): typeof wordStates.$inferInsert {
+  return {
+    userId,
+    targetLang,
+    wordKey: s.key,
+    lemma: s.lemma,
+    meaning: s.meaning,
+    status: s.status,
+    step: s.step,
+    dueOn: s.dueOn,
+    gotItCount: s.gotItCount,
+    lastVerdict: s.lastVerdict,
+    pooled: s.pooled,
+  };
+}
+
+export async function viewItem(
+  userId: string,
+  itemId: string,
+  today: string,
+  database: Db = defaultDb,
+): Promise<ItemView> {
+  return database.transaction(async (tx) => {
+    // The row lock serialises one reader's views, so the pool count below cannot go stale.
+    const [profile] = await tx.select().from(profiles).where(eq(profiles.userId, userId)).for('update');
+    if (!profile) throw new Error(`viewItem: no profile for user ${userId}`);
+    const [item] = await tx.select().from(items).where(eq(items.id, itemId));
+    if (!item) throw new Error(`viewItem: no item ${itemId}`);
+    const lang = profile.targetLang;
+
+    const [tr] = await tx
+      .select()
+      .from(translations)
+      .where(and(eq(translations.itemId, itemId), eq(translations.targetLang, lang)));
+    if (!tr || tr.status === 'failed' || !tr.record) return plainView(item.headline, item.body);
+
+    const stateRows = await tx
+      .select()
+      .from(wordStates)
+      .where(and(eq(wordStates.userId, userId), eq(wordStates.targetLang, lang)));
+    const states = new Map(stateRows.map((r) => [r.wordKey, toState(r)]));
+    const pooledOfferedCount = stateRows.filter((r) => r.status === 'offered' && r.pooled).length;
+
+    const [ri] = await tx
+      .select()
+      .from(readerItems)
+      .where(and(eq(readerItems.userId, userId), eq(readerItems.itemId, itemId), eq(readerItems.targetLang, lang)));
+    const stored: StoredChoice | null = ri && ri.textHash === tr.textHash ? { offers: ri.offers, flipped: ri.flipped } : null;
+
+    const result = selectForReader({ record: tr.record, states, stored, pooledOfferedCount, today });
+
+    await tx
+      .insert(readerItems)
+      .values({ userId, itemId, targetLang: lang, offers: result.store.offers, flipped: result.store.flipped, textHash: tr.textHash })
+      .onConflictDoUpdate({
+        target: [readerItems.userId, readerItems.itemId, readerItems.targetLang],
+        set: { offers: result.store.offers, flipped: result.store.flipped, textHash: tr.textHash },
+      });
+
+    const fresh = (words: WordRef[], pooled: boolean) =>
+      words.map(
+        (w): typeof wordStates.$inferInsert => ({
+          userId,
+          targetLang: lang,
+          wordKey: wordKey(w),
+          lemma: w.lemma,
+          meaning: w.meaning,
+          status: 'offered',
+          pooled,
+        }),
+      );
+    const newRows = [...fresh(result.newPooled, true), ...fresh(result.newUnpooled, false)];
+    if (newRows.length > 0) await tx.insert(wordStates).values(newRows).onConflictDoNothing();
+
+    await tx.update(profiles).set({ lastActiveAt: sql`now()` }).where(eq(profiles.userId, userId));
+    return result.view;
+  });
+}
+
+export async function recordVerdict(
+  userId: string,
+  word: { lemma: string; meaning: string },
+  verdict: Verdict,
+  today: string,
+  database: Db = defaultDb,
+): Promise<WordState> {
+  return database.transaction(async (tx) => {
+    const [profile] = await tx.select().from(profiles).where(eq(profiles.userId, userId)).for('update');
+    if (!profile) throw new Error(`recordVerdict: no profile for user ${userId}`);
+    const lang = profile.targetLang;
+    const key = wordKey(word);
+    const [row] = await tx
+      .select()
+      .from(wordStates)
+      .where(and(eq(wordStates.userId, userId), eq(wordStates.targetLang, lang), eq(wordStates.wordKey, key)));
+    const next = applyVerdict(row ? toState(row) : undefined, word, verdict, today);
+    const values = toRow(userId, lang, next);
+    await tx
+      .insert(wordStates)
+      .values(values)
+      .onConflictDoUpdate({
+        target: [wordStates.userId, wordStates.targetLang, wordStates.wordKey],
+        set: values,
+      });
+    return next;
+  });
+}
+
+export async function countKnown(userId: string, database: Db = defaultDb): Promise<number> {
+  const [profile] = await database.select().from(profiles).where(eq(profiles.userId, userId));
+  if (!profile) throw new Error(`countKnown: no profile for user ${userId}`);
+  const rows = await database
+    .select()
+    .from(wordStates)
+    .where(and(eq(wordStates.userId, userId), eq(wordStates.targetLang, profile.targetLang)));
+  return rows.map(toState).filter(isConfirmed).length;
+}

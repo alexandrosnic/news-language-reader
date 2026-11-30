@@ -1,0 +1,215 @@
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { and, eq } from 'drizzle-orm';
+import { sent } from '@/core/fixtures';
+import { wordKey } from '@/core/types';
+import type { Segment } from '@/core/types';
+import { resetTestDb, testDb } from '@/db/testing';
+import { items, profiles, readerItems, translations, userSources, users, wordStates } from '@/db/schema';
+import type { Source } from '@/feeds/sources';
+import { countKnown, getFeed, recordVerdict, viewItem } from './service';
+
+const { db, pool } = testDb();
+const T = '2026-12-01';
+const userId = 'u1';
+
+async function seedUser(id = userId, targetLang = 'de') {
+  await db.insert(users).values({ id });
+  await db.insert(profiles).values({ userId: id, homeLang: 'en', targetLang });
+}
+
+// An item with `n` sentences, each with one candidate; words are distinct per `tag`.
+async function seedItem(tag: string, n = 5, opts: { status?: 'ok' | 'failed' | null; lang?: string } = {}) {
+  const sentences = Array.from({ length: n }, (_, j) => {
+    const w = `wa${tag}b${j}`;
+    return sent(`The ${w} here.`, [[w, `z${tag}${j}`, 100 + j]], { part: j === 0 ? 'headline' : 'body' });
+  });
+  const [item] = await db
+    .insert(items)
+    .values({
+      sourceId: 'src',
+      url: `https://example.com/${tag}`,
+      headline: `Headline ${tag}`,
+      body: `Body ${tag}`,
+      textHash: `h-${tag}`,
+      publishedAt: new Date(`2026-11-${10 + (Number(tag) || 0)}T00:00:00Z`),
+    })
+    .returning();
+  const status = opts.status === undefined ? 'ok' : opts.status;
+  if (status) {
+    await db.insert(translations).values({
+      itemId: item.id,
+      targetLang: opts.lang ?? 'de',
+      status,
+      textHash: `h-${tag}`,
+      record: status === 'ok' ? { sentences } : null,
+    });
+  }
+  return item.id;
+}
+
+const states = (id = userId, lang = 'de') =>
+  db.select().from(wordStates).where(and(eq(wordStates.userId, id), eq(wordStates.targetLang, lang)));
+const pooledOfferedCount = async (id: string) =>
+  (await states(id)).filter((s) => s.status === 'offered' && s.pooled).length;
+const words = (view: { sentences: { segments: Segment[] }[] }) =>
+  view.sentences.flatMap((s) => s.segments.filter((g) => g.kind === 'word'));
+
+describe('reader service', () => {
+  beforeEach(resetTestDb);
+  afterAll(() => pool.end());
+
+  it('first view offers new words and stores the choice', async () => {
+    await seedUser();
+    const id = await seedItem('1');
+    const view = await viewItem(userId, id, T, db);
+    const [ri] = await db.select().from(readerItems);
+    expect(ri.offers).toHaveLength(5);
+    const offered = (await states()).filter((s) => s.status === 'offered');
+    expect(offered.map((s) => s.wordKey).sort()).toEqual([...ri.offers].sort());
+    expect(offered.every((s) => s.pooled)).toBe(true);
+    expect(words(view)).toHaveLength(5);
+    const [p] = await db.select().from(profiles);
+    expect(p.lastActiveAt).not.toBeNull();
+  });
+
+  it('second view returns the same view and adds no rows', async () => {
+    await seedUser();
+    const id = await seedItem('1');
+    const a = await viewItem(userId, id, T, db);
+    const b = await viewItem(userId, id, T, db);
+    expect(b).toEqual(a);
+    expect(await states()).toHaveLength(5);
+    expect(await db.select().from(readerItems)).toHaveLength(1);
+  });
+
+  it('verdict moves offered to learning; word stays foreign on next view', async () => {
+    await seedUser();
+    const id = await seedItem('1');
+    await viewItem(userId, id, T, db);
+    const w = { lemma: 'z10', meaning: 'wa1b0' };
+    const s = await recordVerdict(userId, w, 'more', T, db);
+    expect(s).toMatchObject({ status: 'learning', lastVerdict: 'more', pooled: true });
+    const view = await viewItem(userId, id, T, db);
+    expect(words(view).map((g) => g.kind === 'word' && g.key)).toContain(wordKey(w));
+    const [row] = (await states()).filter((r) => r.wordKey === wordKey(w));
+    expect(row.status).toBe('learning');
+  });
+
+  it('pool limit holds across items', async () => {
+    await seedUser();
+    const ids = [];
+    for (let i = 1; i <= 6; i++) ids.push(await seedItem(String(i)));
+    const views = [];
+    for (const id of ids) views.push(await viewItem(userId, id, T, db));
+    expect(await pooledOfferedCount(userId)).toBe(20);
+    expect(words(views[4])).toHaveLength(0);
+    expect(words(views[5])).toHaveLength(0);
+  });
+
+  it('judging words frees the pool', async () => {
+    await seedUser();
+    const ids = [];
+    for (let i = 1; i <= 6; i++) ids.push(await seedItem(String(i)));
+    for (const id of ids.slice(0, 5)) await viewItem(userId, id, T, db);
+    for (const j of [0, 1, 2]) await recordVerdict(userId, { lemma: `z1${j}`, meaning: `wa1b${j}` }, 'got', T, db);
+    const view = await viewItem(userId, ids[5], T, db);
+    expect(words(view)).toHaveLength(3);
+    expect(await pooledOfferedCount(userId)).toBe(20);
+  });
+
+  it('concurrent views never exceed the pool', async () => {
+    await seedUser();
+    const itemIds = [];
+    for (let i = 1; i <= 8; i++) itemIds.push(await seedItem(String(i)));
+    await Promise.all(itemIds.map((id) => viewItem(userId, id, T, db)));
+    expect(await pooledOfferedCount(userId)).toBe(20);
+  });
+
+  it('no translation -> plain English, nothing written', async () => {
+    await seedUser();
+    const id = await seedItem('1', 5, { status: null });
+    const view = await viewItem(userId, id, T, db);
+    expect(view.sentences.map((s) => s.original)).toEqual(['Headline 1', 'Body 1']);
+    expect(words(view)).toHaveLength(0);
+    expect(await states()).toHaveLength(0);
+    expect(await db.select().from(readerItems)).toHaveLength(0);
+  });
+
+  it('failed translation -> plain English', async () => {
+    await seedUser();
+    const id = await seedItem('1', 5, { status: 'failed' });
+    const view = await viewItem(userId, id, T, db);
+    expect(view.sentences.map((s) => s.original)).toEqual(['Headline 1', 'Body 1']);
+    expect(await states()).toHaveLength(0);
+  });
+
+  it('text changed since first view -> choice is recomputed without error', async () => {
+    await seedUser();
+    const id = await seedItem('1');
+    await viewItem(userId, id, T, db);
+    await db.update(translations).set({ textHash: 'changed' }).where(eq(translations.itemId, id));
+    await expect(viewItem(userId, id, T, db)).resolves.toBeDefined();
+    const [ri] = await db.select().from(readerItems);
+    expect(ri.textHash).toBe('changed');
+  });
+
+  it('word states are per target language', async () => {
+    await seedUser();
+    const de = await seedItem('1');
+    const es = await seedItem('2', 5, { lang: 'es' });
+    await viewItem(userId, de, T, db);
+    const before = await states(userId, 'de');
+    await db.update(profiles).set({ targetLang: 'es' }).where(eq(profiles.userId, userId));
+    await viewItem(userId, es, T, db);
+    await db.update(profiles).set({ targetLang: 'de' }).where(eq(profiles.userId, userId));
+    expect(await states(userId, 'de')).toEqual(before);
+    expect(await states(userId, 'es')).toHaveLength(5);
+  });
+
+  it('getFeed returns only the sources the reader chose, newest first, paged by cursor', async () => {
+    await seedUser();
+    const src = (id: string): Source => ({
+      id,
+      name: `Name ${id}`,
+      homeLang: 'en',
+      feedUrl: '',
+      licence: '',
+      licenceUrl: '',
+      attribution: `Attr ${id}`,
+      fullText: false,
+      approved: true,
+    });
+    const lookup = (id: string) => (id === 'a' || id === 'b' ? src(id) : undefined);
+    await db.insert(userSources).values([
+      { userId, sourceId: 'a' },
+      { userId, sourceId: 'b' },
+    ]);
+    const mk = (sourceId: string, day: number) =>
+      db.insert(items).values({
+        sourceId,
+        url: `https://x/${sourceId}${day}`,
+        headline: 'h',
+        body: 'b',
+        textHash: 'x',
+        publishedAt: new Date(Date.UTC(2026, 10, day)),
+      });
+    await mk('a', 1);
+    await mk('b', 3);
+    await mk('a', 5);
+    await mk('c', 4); // not chosen
+    const all = await getFeed(userId, undefined, 20, db, lookup);
+    expect(all.map((e) => e.url)).toEqual(['https://x/a5', 'https://x/b3', 'https://x/a1']);
+    expect(all[0]).toMatchObject({ sourceName: 'Name a', attribution: 'Attr a' });
+    const page = await getFeed(userId, all[0].publishedAt, 1, db, lookup);
+    expect(page.map((e) => e.url)).toEqual(['https://x/b3']);
+  });
+
+  it('countKnown counts confirmed words only', async () => {
+    await seedUser();
+    const id = await seedItem('1');
+    await viewItem(userId, id, T, db);
+    await recordVerdict(userId, { lemma: 'z10', meaning: 'wa1b0' }, 'got', T, db); // confirmed
+    await recordVerdict(userId, { lemma: 'z11', meaning: 'wa1b1' }, 'more', T, db); // not
+    expect(await countKnown(userId, db)).toBe(1);
+  });
+});

@@ -30,3 +30,7 @@
 - Vendored top-50,000 frequency lists for de, es, fr, it, el from FrequencyWords (content CC BY-SA 4.0) in `data/frequency/`, with `LICENCE.md`.
 - Added dependencies `@anthropic-ai/sdk` and `zod`; `.env.example` gains `ANTHROPIC_API_KEY` and `TRANSLATE_MODEL`.
 - Task 5 fix round 1: failed translations are retried after `FAILED_RETRY_HOURS` (24h, `src/config/tuning.ts`); `translateItem` takes an optional `now`; quotation detection spans the sentences of a part and drops candidates straddling a quotation; schema-invalid model output is validated in `translateItem` and the default call maps only the SDK's structured-output parse errors to bad output.
+
+## 2026-11-30 - Task 6: reader service
+- Added `src/reader/service.ts`: `getFeed` (reader's `user_sources`, newest first, `publishedAt` cursor; source name and attribution via `getSource`, or a lookup function passed by tests), `viewItem` (one transaction that locks the `profiles` row, so the 20-word pool limit holds under concurrent views; plain view when the translation is missing or failed; recomputes the stored choice when the text hash changed), `recordVerdict` and `countKnown`. All take an optional trailing database argument.
+- Added `src/reader/service.test.ts` (12 tests, including a concurrency test over 8 items).
