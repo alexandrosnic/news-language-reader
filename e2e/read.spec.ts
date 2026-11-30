@@ -52,7 +52,7 @@ test.afterAll(async () => {
   await pool.end();
 });
 
-test('read, tap a word, say Got it, and it stays foreign after reload', async ({ page, context }, testInfo) => {
+test('read, tap a word, say Got it, and it stays foreign after reload', async ({ page, context }) => {
   await context.addCookies([{ name: 'authjs.session-token', value: TOKEN, url: 'http://localhost:3100' }]);
   await page.goto('/feed');
 
@@ -65,23 +65,12 @@ test('read, tap a word, say Got it, and it stays foreign after reload', async ({
   await expect(first.getByText(/Fake attribution for tests/)).toBeVisible();
 
   const word = first.getByRole('button', { name: 'Alfa1' });
-  const box = (await word.boundingBox())!;
-  console.log(`word button box: ${box.width.toFixed(1)} x ${box.height.toFixed(1)}`);
-  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect((await word.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
-  await page.emulateMedia({ colorScheme: 'light' });
-  await page.screenshot({ path: testInfo.outputPath('feed-light.png') });
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await page.screenshot({ path: testInfo.outputPath('feed-dark.png') });
   await word.click();
   await expect(page.getByRole('dialog')).toContainText('Alfa1 = Alpha1');
-  await page.screenshot({ path: testInfo.outputPath('feed-dark-popover.png') });
-  await page.emulateMedia({ colorScheme: 'light' });
-  await page.screenshot({ path: testInfo.outputPath('feed-light-popover.png') });
   for (const name of ['Practise more', 'Got it']) {
-    const b = (await page.getByRole('button', { name }).boundingBox())!;
-    console.log(`${name} box: ${b.width.toFixed(1)} x ${b.height.toFixed(1)}`);
-    expect(b.height).toBeGreaterThanOrEqual(44);
+    expect((await page.getByRole('button', { name }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }
   await page.getByRole('button', { name: 'Got it' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);

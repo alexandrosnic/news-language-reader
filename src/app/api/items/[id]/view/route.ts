@@ -1,5 +1,5 @@
 import { auth } from '@/auth';
-import { viewItem } from '@/reader/service';
+import { ItemNotFound, viewItem } from '@/reader/service';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -10,5 +10,10 @@ export async function POST(_request: Request, ctx: RouteContext<'/api/items/[id]
   const { id } = await ctx.params;
   if (!UUID.test(id)) return Response.json({ error: 'No such item.' }, { status: 404 });
   const today = new Date().toISOString().slice(0, 10); // the server's UTC date
-  return Response.json(await viewItem(session.user.id, id, today));
+  try {
+    return Response.json(await viewItem(session.user.id, id, today));
+  } catch (e) {
+    if (e instanceof ItemNotFound) return Response.json({ error: 'No such item.' }, { status: 404 });
+    throw e;
+  }
 }

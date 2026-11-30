@@ -5,6 +5,7 @@ import { items } from '@/db/schema';
 import { MAX_FULLTEXT_CHARS, MAX_SUMMARY_CHARS } from '@/config/tuning';
 import { cleanText, textHash } from './clean';
 import type { Source } from './sources';
+import { isHttpUrl } from './url';
 
 const parser = new Parser<unknown, { contentEncoded?: string; summary?: string }>({
   customFields: { item: [['content:encoded', 'contentEncoded'], 'summary'] },
@@ -34,7 +35,7 @@ export async function ingestSource(
         ? (entry.contentEncoded ?? entry.content ?? entry.summary ?? entry.contentSnippet ?? '')
         : (entry.content ?? entry.summary ?? entry.contentEncoded ?? entry.contentSnippet ?? '');
       const body = cleanText(raw, maxChars);
-      if (!url || !headline || !body) {
+      if (!url || !isHttpUrl(url) || !headline || !body) {
         counts.skipped++;
         continue;
       }

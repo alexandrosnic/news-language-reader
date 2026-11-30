@@ -6,7 +6,7 @@ import type { Segment } from '@/core/types';
 import { resetTestDb, testDb } from '@/db/testing';
 import { items, profiles, readerItems, translations, userSources, users, wordStates } from '@/db/schema';
 import type { Source } from '@/feeds/sources';
-import { countKnown, getFeed, recordVerdict, viewItem } from './service';
+import { countKnown, getFeed, ItemNotFound, recordVerdict, viewItem } from './service';
 
 const { db, pool } = testDb();
 const T = '2026-12-01';
@@ -15,6 +15,7 @@ const userId = 'u1';
 async function seedUser(id = userId, targetLang = 'de') {
   await db.insert(users).values({ id });
   await db.insert(profiles).values({ userId: id, homeLang: 'en', targetLang });
+  await db.insert(userSources).values({ userId: id, sourceId: 'src' }); // the source seedItem uses
 }
 
 // An item with `n` sentences, each with one candidate; words are distinct per `tag`.
@@ -164,6 +165,22 @@ describe('reader service', () => {
     await db.update(profiles).set({ targetLang: 'de' }).where(eq(profiles.userId, userId));
     expect(await states(userId, 'de')).toEqual(before);
     expect(await states(userId, 'es')).toHaveLength(5);
+  });
+
+  it('viewItem throws ItemNotFound for an unknown item and writes nothing', async () => {
+    await seedUser();
+    await expect(viewItem(userId, '3f1e2d4c-0000-4000-8000-000000000001', T, db)).rejects.toBeInstanceOf(ItemNotFound);
+    expect(await db.select().from(readerItems)).toHaveLength(0);
+    expect(await states()).toHaveLength(0);
+  });
+
+  it('viewItem throws ItemNotFound for a source the reader has not chosen and writes nothing', async () => {
+    await seedUser();
+    const id = await seedItem('1');
+    await db.update(items).set({ sourceId: 'other-source' });
+    await expect(viewItem(userId, id, T, db)).rejects.toBeInstanceOf(ItemNotFound);
+    expect(await db.select().from(readerItems)).toHaveLength(0);
+    expect(await states()).toHaveLength(0);
   });
 
   it('getFeed returns only the sources the reader chose, newest first, paged by cursor', async () => {

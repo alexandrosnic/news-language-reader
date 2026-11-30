@@ -50,6 +50,13 @@ describe('ItemCard', () => {
     expect(options?.threshold).toBe(0.5);
   });
 
+  it('never emits a non-http(s) stored URL as a link', () => {
+    vi.stubGlobal('fetch', vi.fn());
+    render(<ItemCard {...props} entry={{ ...entry, url: 'javascript:alert(1)' }} />);
+    expect(screen.getByText('Read original')).toBeTruthy();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
   it('requests the view once when it becomes visible and renders it', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(view)));
     vi.stubGlobal('fetch', fetchMock);

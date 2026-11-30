@@ -3,8 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const authMock = vi.hoisted(() => vi.fn());
 const viewMock = vi.hoisted(() => vi.fn());
 vi.mock('@/auth', () => ({ auth: authMock }));
-vi.mock('@/reader/service', () => ({ viewItem: viewMock }));
+vi.mock('@/reader/service', () => {
+  class ItemNotFound extends Error {}
+  return { viewItem: viewMock, ItemNotFound };
+});
 
+import { ItemNotFound } from '@/reader/service';
 import { POST } from './route';
 
 const ID = '3f1e2d4c-0000-4000-8000-000000000001';
@@ -30,6 +34,14 @@ describe('POST /api/items/:id/view', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ sentences: [] });
     expect(viewMock).toHaveBeenCalledWith('u1', ID, new Date().toISOString().slice(0, 10));
+  });
+
+  it('an item that is missing or not the reader\'s: 404', async () => {
+    authMock.mockResolvedValue({ user: { id: 'u1' } });
+    viewMock.mockRejectedValue(new ItemNotFound('x'));
+    const res = await call(ID);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'No such item.' });
   });
 
   it('an id that is not a uuid is a 404', async () => {

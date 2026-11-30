@@ -9,6 +9,14 @@ import { getSource, type Source } from '@/feeds/sources';
 
 type Db = typeof defaultDb;
 
+// The item does not exist, or its source is not one the reader chose.
+export class ItemNotFound extends Error {
+  constructor(itemId: string) {
+    super(`viewItem: no item ${itemId} for this reader`);
+    this.name = 'ItemNotFound';
+  }
+}
+
 export interface FeedEntry {
   itemId: string;
   sourceName: string;
@@ -119,7 +127,12 @@ export async function viewItem(
     const [profile] = await tx.select().from(profiles).where(eq(profiles.userId, userId)).for('update');
     if (!profile) throw new Error(`viewItem: no profile for user ${userId}`);
     const [item] = await tx.select().from(items).where(eq(items.id, itemId));
-    if (!item) throw new Error(`viewItem: no item ${itemId}`);
+    if (!item) throw new ItemNotFound(itemId);
+    const [chosen] = await tx
+      .select()
+      .from(userSources)
+      .where(and(eq(userSources.userId, userId), eq(userSources.sourceId, item.sourceId)));
+    if (!chosen) throw new ItemNotFound(itemId);
     const lang = profile.targetLang;
 
     const [tr] = await tx

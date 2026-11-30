@@ -27,6 +27,16 @@ describe('ingestSource', () => {
   beforeEach(resetTestDb);
   afterAll(() => pool.end());
 
+  it('skips entries whose link is not an absolute http(s) URL', async () => {
+    const feed = `<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>
+      <item><title>Bad</title><link>javascript:alert(1)</link><description>Body one.</description></item>
+      <item><title>Rel</title><link>/relative/path</link><description>Body two.</description></item>
+      <item><title>Data</title><link>data:text/html,x</link><description>Body three.</description></item>
+      </channel></rss>`;
+    expect(await run(feed)).toEqual({ inserted: 0, updated: 0, skipped: 3, errors: 0 });
+    expect(await db.select().from(items)).toHaveLength(0);
+  });
+
   it('inserts items, skips ones with empty headline or body', async () => {
     expect(await run(xml)).toEqual({ inserted: 2, updated: 0, skipped: 1, errors: 0 });
     const rows = await db.select().from(items);

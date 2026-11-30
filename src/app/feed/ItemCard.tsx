@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ItemView, SentenceView, Verdict } from '@/core/types';
 import type { FeedEntry } from '@/reader/service';
+import { isHttpUrl } from '@/feeds/url';
 import Sentence from './Sentence';
 import type { WordSegment } from './WordPopover';
 
@@ -105,9 +106,13 @@ export default function ItemCard({
       <p className="feed-source">
         {entry.attribution}
         {' · '}
-        <a href={entry.url} target="_blank" rel="noopener noreferrer" className="feed-link">
-          Read original
-        </a>
+        {isHttpUrl(entry.url) ? (
+          <a href={entry.url} target="_blank" rel="noopener noreferrer" className="feed-link">
+            Read original
+          </a>
+        ) : (
+          <span>Read original</span>
+        )}
       </p>
     </article>
   );
