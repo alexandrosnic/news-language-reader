@@ -27,6 +27,24 @@ It needs `DATABASE_URL`, `ANTHROPIC_API_KEY` and `TRANSLATE_MODEL` (read from `.
 */15 * * * * cd /path/to/news-language-reader && npm run ingest >> ingest.log 2>&1
 ```
 
+## Cost sample
+
+`npm run cost-sample -- --source <id> --items 20 --targets de,es,fr,it,el --models <id,id>` is the
+owner's evaluation tool for choosing a model and a daily cap. It fetches up to `--items` current
+items from the named source's feed (the source need not be approved), translates each with each
+model for each target through the same prompt, schema and checks as the app (`toRecord`, one retry),
+and prints per model and target: items translated, failures, candidates kept and dropped, input and
+output tokens and cost per item. It does not touch the database. The records are written to
+`work/cost-sample/<model>/<target>/NN.json` (git-ignored) for reading by hand.
+
+It makes **live, paid** API calls (items x models x targets) and needs `ANTHROPIC_API_KEY` in `.env`;
+without it the script stops with a message. `--items` defaults to 20 and `--targets` to all five.
+Model ids are Anthropic API ids such as `claude-sonnet-5-5` and `claude-haiku-5-5`. Costs come from
+the price table `PRICES_USD_PER_MTOK` in `src/translate/costSample.ts` (dated, with its source); a
+model that is not in the table gets tokens only, with a note. Costs count every attempt, including
+retries and failed items. A source without a confirmed feed address (`feedUrl` not an http(s) URL)
+is refused. Candidate sources are listed in `docs/launch/sources.md`.
+
 ## Sign-in
 
 Readers sign in with an emailed link (Auth.js, database sessions); Google is optional.

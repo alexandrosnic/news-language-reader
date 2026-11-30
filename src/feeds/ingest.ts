@@ -1,15 +1,9 @@
-import Parser from 'rss-parser';
 import { sql } from 'drizzle-orm';
 import { db as defaultDb } from '@/db/client';
 import { items } from '@/db/schema';
-import { MAX_FULLTEXT_CHARS, MAX_SUMMARY_CHARS } from '@/config/tuning';
-import { cleanText, textHash } from './clean';
+import { textHash } from './clean';
 import type { Source } from './sources';
-import { isHttpUrl } from './url';
-
-const parser = new Parser<unknown, { contentEncoded?: string; summary?: string }>({
-  customFields: { item: [['content:encoded', 'contentEncoded'], 'summary'] },
-});
+import { readFeed } from './read';
 
 async function fetchText(url: string): Promise<string> {
   const res = await fetch(url);
@@ -23,24 +17,12 @@ export async function ingestSource(
   fetchXml: (url: string) => Promise<string> = fetchText,
   database: typeof defaultDb = defaultDb,
 ): Promise<{ inserted: number; updated: number; skipped: number; errors: number }> {
-  const feed = await parser.parseString(await fetchXml(source.feedUrl));
-  const maxChars = source.fullText ? MAX_FULLTEXT_CHARS : MAX_SUMMARY_CHARS;
-  const counts = { inserted: 0, updated: 0, skipped: 0, errors: 0 };
+  const { entries, skipped } = await readFeed(source, await fetchXml(source.feedUrl));
+  const counts = { inserted: 0, updated: 0, skipped, errors: 0 };
 
-  for (const entry of feed.items) {
+  for (const { url, headline, body, publishedAt } of entries) {
     try {
-      const url = entry.link?.trim();
-      const headline = cleanText(entry.title ?? '', maxChars);
-      const raw = source.fullText
-        ? (entry.contentEncoded ?? entry.content ?? entry.summary ?? entry.contentSnippet ?? '')
-        : (entry.content ?? entry.summary ?? entry.contentEncoded ?? entry.contentSnippet ?? '');
-      const body = cleanText(raw, maxChars);
-      if (!url || !isHttpUrl(url) || !headline || !body) {
-        counts.skipped++;
-        continue;
-      }
       const hash = textHash(headline, body);
-      const published = new Date(entry.isoDate ?? entry.pubDate ?? Date.now());
       // One statement: insert, or update only when the text changed. xmax = 0 marks a fresh insert.
       // An unchanged row returns nothing. Safe under overlapping runs (conflict waits, then re-checks).
       const rows = await database
@@ -51,7 +33,7 @@ export async function ingestSource(
           headline,
           body,
           textHash: hash,
-          publishedAt: Number.isNaN(published.getTime()) ? new Date() : published,
+          publishedAt,
         })
         .onConflictDoUpdate({
           target: items.url,
@@ -64,7 +46,7 @@ export async function ingestSource(
       else counts.updated++;
     } catch (err) {
       counts.errors++;
-      console.error(`ingest ${source.id}: item failed`, entry.link, err);
+      console.error(`ingest ${source.id}: item failed`, url, err);
     }
   }
   return counts;

@@ -22,12 +22,27 @@ export type ModelCall = (args: {
 }) => Promise<ModelOutputT>;
 
 // The model answered, but not with a usable structured result.
-export class BadModelOutput extends Error {}
+// `usage` is set when the API reported it for the unusable answer (it was still billed).
+export class BadModelOutput extends Error {
+  constructor(
+    message: string,
+    readonly usage?: TokenUsage,
+  ) {
+    super(message);
+  }
+}
+
+export interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+}
 
 // The only code that talks to the Anthropic SDK. Not exercised by tests (they pass a stub).
-export const defaultModelCall: ModelCall = async ({ headline, body, home, target }) => {
-  const model = process.env.TRANSLATE_MODEL;
-  if (!model) throw new Error('TRANSLATE_MODEL is not set; it names the model used for translation');
+// Returns the usage the API reports (output tokens include any thinking tokens).
+export async function callModel(
+  model: string,
+  { headline, body, home, target }: Parameters<ModelCall>[0],
+): Promise<{ output: ModelOutputT; usage: TokenUsage }> {
   const client = new Anthropic(); // reads ANTHROPIC_API_KEY
   let response;
   try {
@@ -50,11 +65,18 @@ export const defaultModelCall: ModelCall = async ({ headline, body, home, target
     }
     throw err;
   }
+  const usage = { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens };
   if (response.stop_reason === 'max_tokens' || response.stop_reason === 'refusal') {
-    throw new BadModelOutput(`model stopped with ${response.stop_reason}`);
+    throw new BadModelOutput(`model stopped with ${response.stop_reason}`, usage);
   }
-  if (!response.parsed_output) throw new BadModelOutput('model output did not match the schema');
-  return response.parsed_output;
+  if (!response.parsed_output) throw new BadModelOutput('model output did not match the schema', usage);
+  return { output: response.parsed_output, usage };
+}
+
+export const defaultModelCall: ModelCall = async (args) => {
+  const model = process.env.TRANSLATE_MODEL;
+  if (!model) throw new Error('TRANSLATE_MODEL is not set; it names the model used for translation');
+  return (await callModel(model, args)).output;
 };
 
 // `database` is injectable so tests can use the test database.

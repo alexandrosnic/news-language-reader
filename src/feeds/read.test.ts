@@ -1,0 +1,36 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { readFeed } from './read';
+import type { Source } from './sources';
+
+const xml = readFileSync(join(__dirname, 'fixtures/sample.xml'), 'utf8');
+const source: Source = {
+  id: 'test-src',
+  name: 'Test',
+  homeLang: 'en',
+  feedUrl: 'https://example.com/feed',
+  licence: 'CC BY 4.0',
+  licenceUrl: 'https://creativecommons.org/licenses/by/4.0/',
+  attribution: 'Test',
+  fullText: false,
+  approved: false,
+};
+
+describe('readFeed', () => {
+  it('returns cleaned entries and counts the ones it skips', async () => {
+    const { entries, skipped } = await readFeed(source, xml);
+    expect(skipped).toBe(1);
+    expect(entries.map((e) => [e.url, e.headline, e.body])).toEqual([
+      ['https://example.com/a', 'Fish & chips prices rise', 'Prices rose again. Shops are worried.'],
+      ['https://example.com/b', 'Council opens new library', 'The library opens on Monday.'],
+    ]);
+    expect(entries[0].publishedAt.toISOString()).toBe('2026-11-30T10:00:00.000Z');
+  });
+
+  it('skips links that are not http(s)', async () => {
+    const feed = `<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>
+      <item><title>Bad</title><link>javascript:alert(1)</link><description>Body.</description></item></channel></rss>`;
+    expect(await readFeed(source, feed)).toEqual({ entries: [], skipped: 1 });
+  });
+});

@@ -19,10 +19,10 @@ const SOURCE_CANDIDATES: Source[] = [
     id: 'wikinews-en',
     name: 'Wikinews (English)',
     homeLang: 'en',
-    // TODO: verify. Wikinews:Syndication (checked 2026-11-30) still lists
-    // https://en.wikinews.org/w/index.php?title=Special:NewsFeed&feed=rss&categories=Published&notcategories=No%20publish%7CArchived%7cAutoArchived%7cdisputed&namespace=0&count=15&ordermethod=categoryadd&stablepages=only
-    // but the live site answers "No such special page" for Special:NewsFeed, so no working
-    // feed address is confirmed. fullText is likewise unconfirmed (false is a placeholder).
+    // No working feed. Checked 2026-11-30: the documented Special:NewsFeed address answers 404, and
+    // Wikinews went read-only on 2026-05-04 (Wikinews:Closure of Wikinews); the newest published
+    // article is dated 2026-05-03. It has no current news, so it does not meet the "current news" bar.
+    // See docs/launch/sources.md. fullText is therefore unconfirmed (false is a placeholder).
     feedUrl: 'TODO: verify',
     // Wikinews:Copyright (checked 2026-11-30): articles after 2024-12-16 are CC BY 4.0
     // (earlier ones CC BY 2.5); the page says the work "may be attributed to 'Wikinews'".
