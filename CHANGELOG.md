@@ -62,3 +62,7 @@
 - Added `src/feeds/read.ts` (`readFeed`, feed parsing without the database), now used by `ingestSource`; behaviour unchanged. Split `defaultModelCall` into `callModel(model, args)` returning `{ output, usage }`, which it wraps; `BadModelOutput` can carry the usage of an unusable answer. `translateItem` is unchanged.
 - Updated the Wikinews entry comment in `src/feeds/sources.ts`; still `approved: false`, `feedUrl` still unconfirmed.
 
+## 2026-11-30 - Task 10 (part 1) fix round 1
+- `cost-sample` gains `--feed-url <http(s) url>` (with optional `--full-text`) as an alternative to `--source`; exactly one is required, a non-http(s) address is refused. It samples through a stand-in source (`feedSource`) that is never added to `SOURCES` or written to the database. README says plainly that `--source` only knows entries in `SOURCES` and gives a worked example with the Global Voices feed.
+- Price table rows re-checked against the claude-api skill's "Current Models" table (all eight rows are in it); the printed footer now says prices come from that table (cached 2026-11-03) and are not verified against live pricing.
+

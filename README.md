@@ -29,13 +29,30 @@ It needs `DATABASE_URL`, `ANTHROPIC_API_KEY` and `TRANSLATE_MODEL` (read from `.
 
 ## Cost sample
 
-`npm run cost-sample -- --source <id> --items 20 --targets de,es,fr,it,el --models <id,id>` is the
-owner's evaluation tool for choosing a model and a daily cap. It fetches up to `--items` current
-items from the named source's feed (the source need not be approved), translates each with each
-model for each target through the same prompt, schema and checks as the app (`toRecord`, one retry),
-and prints per model and target: items translated, failures, candidates kept and dropped, input and
-output tokens and cost per item. It does not touch the database. The records are written to
-`work/cost-sample/<model>/<target>/NN.json` (git-ignored) for reading by hand.
+```sh
+npm run cost-sample -- --source <id>       --items 20 --targets de,es,fr,it,el --models <id,id>
+npm run cost-sample -- --feed-url <url> [--full-text] --items 20 --targets de,es,fr,it,el --models <id,id>
+```
+
+This is the owner's evaluation tool for choosing a model and a daily cap. It fetches up to `--items`
+current items from a feed, translates each with each model for each target through the same prompt,
+schema and checks as the app (`toRecord`, one retry), and prints per model and target: items
+translated, failures, candidates kept and dropped, input and output tokens and cost per item. It does
+not touch the database. The records are written to `work/cost-sample/<model>/<target>/NN.json`
+(git-ignored) for reading by hand.
+
+Give exactly one of `--source` and `--feed-url`. **`--source` only works for entries in `SOURCES`**
+(`src/feeds/sources.ts`), which today holds only the closed Wikinews entry with no usable feed, so for
+the candidates in `docs/launch/sources.md` use `--feed-url`. It samples straight from that feed through a
+stand-in source that is never added to `SOURCES`; approval is irrelevant. The address must be http(s).
+Add `--full-text` for feeds that carry whole articles (Global Voices, 360info); without it the
+summary is used, as for a `fullText: false` source. Worked example (Global Voices, full text; three
+items, two targets, two models, so at least 12 paid calls):
+
+```sh
+npm run cost-sample -- --feed-url https://globalvoices.org/feed/ --full-text --items 3 \
+  --targets de,es --models claude-haiku-5-5,claude-sonnet-5-5
+```
 
 It makes **live, paid** API calls (items x models x targets) and needs `ANTHROPIC_API_KEY` in `.env`;
 without it the script stops with a message. `--items` defaults to 20 and `--targets` to all five.

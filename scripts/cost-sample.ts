@@ -1,21 +1,28 @@
 import 'dotenv/config';
-import { getSource } from '@/feeds/sources';
+import { getSource, type Source } from '@/feeds/sources';
 import { readFeed } from '@/feeds/read';
 import { callModel } from '@/translate/translate';
-import { formatTables, parseArgs, runSample, writeRecords } from '@/translate/costSample';
+import { feedSource, formatTables, parseArgs, runSample, writeRecords } from '@/translate/costSample';
 
 // Owner's evaluation tool: translates up to N current feed items with each model for each target, prints
 // tokens and cost, and saves the records under work/cost-sample/. Makes live (paid) API calls.
-// Nothing is written to the database, and the source does not need to be approved.
+// Nothing is written to the database. Name a source from SOURCES (--source, approved or not) or any
+// feed address (--feed-url, optionally --full-text for feeds that carry whole articles).
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (!process.env.ANTHROPIC_API_KEY) {
     throw new Error('ANTHROPIC_API_KEY is not set. Put it in .env (see .env.example); this script calls the paid API.');
   }
-  const source = getSource(args.source);
-  if (!source) throw new Error(`Unknown source "${args.source}"`);
+  let source: Source;
+  if (args.feedUrl) {
+    source = feedSource(args.feedUrl, args.fullText);
+  } else {
+    const found = getSource(args.source!);
+    if (!found) throw new Error(`Unknown source "${args.source}" (--source only knows entries in SOURCES; use --feed-url)`);
+    source = found;
+  }
   if (!/^https?:\/\//.test(source.feedUrl)) {
-    throw new Error(`Source ${source.id} has no confirmed feed address (feedUrl is "${source.feedUrl}")`);
+    throw new Error(`Source ${source.id} has no confirmed feed address (feedUrl is "${source.feedUrl}"); use --feed-url`);
   }
 
   const res = await fetch(source.feedUrl);

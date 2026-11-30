@@ -1,13 +1,15 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { TARGET_LANGS } from '@/config/languages';
+import { HOME_LANGS, TARGET_LANGS } from '@/config/languages';
 import type { Lang, TranslationRecord } from '@/core/types';
+import type { Source } from '@/feeds/sources';
+import { isHttpUrl } from '@/feeds/url';
 import { ModelOutput, type ModelOutputT } from './schema';
 import { BadModelOutput, RecordMismatch, toRecord, type TokenUsage } from './translate';
 
-// USD per million tokens, Anthropic first-party API. Source: the claude-api skill's model table
-// (cached 2026-11-03), which points to https://platform.claude.com/docs/en/about-claude/pricing.
-// Re-check there before relying on a figure. Standard (non-cached, non-batch) rates; Haiku 5.5's rate
+// USD per million tokens, Anthropic first-party API. Source: the "Current Models" table of the
+// claude-api skill (cached 2026-11-03); every row below is a row of that table, none verified against
+// live pricing (the skill points to https://platform.claude.com/docs/en/about-claude/pricing). Standard (non-cached, non-batch) rates; Haiku 5.5's rate
 // holds for prompts up to 100K tokens, far above one news item. Output tokens include thinking.
 // A model not in this table gets tokens only, never a guessed cost.
 export const PRICES_CHECKED = '2026-11-03';
@@ -189,7 +191,7 @@ export function formatTables(cells: CellResult[]): string {
     out.push('');
   }
   out.push(
-    `Cost = (input tokens x input price + output tokens x output price) / items tried; failed items and retries are included. Prices checked ${PRICES_CHECKED}.`,
+    `Cost = (input tokens x input price + output tokens x output price) / items tried; failed items and retries are included. Prices are taken from the claude-api skill's model table (cached ${PRICES_CHECKED}), not verified against live pricing.`,
   );
   return out.join('\n');
 }
@@ -206,23 +208,52 @@ export function writeRecords(root: string, cells: CellResult[]): void {
 }
 
 export interface Args {
-  source: string;
+  // Exactly one of source and feedUrl is set.
+  source?: string;
+  feedUrl?: string;
+  fullText: boolean;
   items: number;
   targets: Lang[];
   models: string[];
 }
 
+// A stand-in Source for sampling a feed that is not in SOURCES. Never stored or approved.
+export function feedSource(feedUrl: string, fullText: boolean): Source {
+  return {
+    id: 'feed-url',
+    name: feedUrl,
+    homeLang: HOME_LANGS[0],
+    feedUrl,
+    licence: 'unchecked (cost sample only)',
+    licenceUrl: '',
+    attribution: '',
+    fullText,
+    approved: false,
+  };
+}
+
 const list = (v: string) => v.split(',').map((s) => s.trim()).filter(Boolean);
+const BOOLEAN_FLAGS = new Set(['full-text']);
 
 export function parseArgs(argv: string[]): Args {
   const flags = new Map<string, string>();
-  for (let i = 0; i < argv.length; i += 2) {
+  for (let i = 0; i < argv.length; i++) {
     const key = argv[i];
-    if (!key.startsWith('--') || argv[i + 1] === undefined) throw new Error(`Bad argument: ${key}`);
-    flags.set(key.slice(2), argv[i + 1]);
+    if (!key.startsWith('--')) throw new Error(`Bad argument: ${key}`);
+    const name = key.slice(2);
+    if (BOOLEAN_FLAGS.has(name)) {
+      flags.set(name, 'true');
+      continue;
+    }
+    if (argv[i + 1] === undefined) throw new Error(`Missing value for ${key}`);
+    flags.set(name, argv[++i]);
   }
   const source = flags.get('source');
-  if (!source) throw new Error('--source <id> is required');
+  const feedUrl = flags.get('feed-url');
+  if (!source === !feedUrl) throw new Error('Give exactly one of --source <id> and --feed-url <http(s) url>');
+  if (feedUrl !== undefined && !isHttpUrl(feedUrl)) throw new Error('--feed-url must be an http(s) URL');
+  const fullText = flags.has('full-text');
+  if (fullText && source) throw new Error('--full-text only goes with --feed-url (a --source entry says it itself)');
   const models = list(flags.get('models') ?? '');
   if (models.length === 0) throw new Error('--models <id,id> is required');
   const items = flags.has('items') ? Number(flags.get('items')) : 20;
@@ -232,5 +263,5 @@ export function parseArgs(argv: string[]): Args {
   if (targets.length === 0 || unknown.length > 0) {
     throw new Error(`Unknown target language: ${unknown.join(', ') || '(none given)'}. Known: ${TARGET_LANGS.join(', ')}`);
   }
-  return { source, items, targets: targets as Lang[], models };
+  return { source, feedUrl, fullText, items, targets: targets as Lang[], models };
 }

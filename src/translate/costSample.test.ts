@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   costUsd,
   formatTables,
+  feedSource,
   parseArgs,
   PRICES_USD_PER_MTOK,
   runSample,
@@ -128,6 +129,7 @@ describe('formatTables', () => {
     expect(out).toContain(`$${perItem.toFixed(5)}`);
     expect(out).toMatch(/Model mystery[\s\S]*n\/a/);
     expect(out).toContain('no price for mystery');
+    expect(out).toMatch(/taken from the claude-api skill's model table.*not verified against live pricing/);
     expect(out).toMatch(/de\s+2\s+2\s+0\s+2\s+2\s+2000\s+1000/);
   });
 });
@@ -149,6 +151,8 @@ describe('parseArgs', () => {
   it('reads the flags, with defaults for items and targets', () => {
     expect(parseArgs(['--source', 'x', '--models', 'a,b'])).toEqual({
       source: 'x',
+      feedUrl: undefined,
+      fullText: false,
       items: 20,
       targets: ['de', 'es', 'fr', 'it', 'el'],
       models: ['a', 'b'],
@@ -159,10 +163,49 @@ describe('parseArgs', () => {
     });
   });
 
-  it('rejects missing source or models, a bad item count and an unknown target', () => {
-    expect(() => parseArgs(['--models', 'a'])).toThrow('--source');
+  it('accepts --feed-url instead of --source, with an optional --full-text flag', () => {
+    const url = 'https://globalvoices.org/feed/';
+    expect(parseArgs(['--feed-url', url, '--models', 'a'])).toMatchObject({
+      source: undefined,
+      feedUrl: url,
+      fullText: false,
+    });
+    expect(parseArgs(['--feed-url', url, '--full-text', '--models', 'a', '--items', '2'])).toMatchObject({
+      feedUrl: url,
+      fullText: true,
+      items: 2,
+    });
+  });
+
+  it('requires exactly one of --source and --feed-url', () => {
+    expect(() => parseArgs(['--models', 'a'])).toThrow('exactly one of --source');
+    expect(() => parseArgs(['--source', 'x', '--feed-url', 'https://e.com/f', '--models', 'a'])).toThrow(
+      'exactly one of --source',
+    );
+  });
+
+  it('refuses a feed URL that is not http(s), and --full-text with --source', () => {
+    for (const bad of ['file:///etc/passwd', 'javascript:alert(1)', 'not a url', 'ftp://e.com/f']) {
+      expect(() => parseArgs(['--feed-url', bad, '--models', 'a'])).toThrow('--feed-url');
+    }
+    expect(() => parseArgs(['--source', 'x', '--full-text', '--models', 'a'])).toThrow('--full-text');
+  });
+
+  it('rejects missing models, a bad item count and an unknown target', () => {
     expect(() => parseArgs(['--source', 'x'])).toThrow('--models');
     expect(() => parseArgs(['--source', 'x', '--models', 'a', '--items', '0'])).toThrow('--items');
     expect(() => parseArgs(['--source', 'x', '--models', 'a', '--targets', 'xx'])).toThrow('xx');
+  });
+});
+
+describe('feedSource', () => {
+  it('makes a stub source for a feed address, English home language, never approved', () => {
+    expect(feedSource('https://e.com/f', true)).toMatchObject({
+      feedUrl: 'https://e.com/f',
+      fullText: true,
+      homeLang: 'en',
+      approved: false,
+    });
+    expect(feedSource('https://e.com/f', false).fullText).toBe(false);
   });
 });
