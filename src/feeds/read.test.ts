@@ -39,6 +39,15 @@ describe('readFeed', () => {
     expect((await readFeed(source, atom)).entries.map((e) => e.author)).toEqual(['Carol Atom']);
   });
 
+  it('an empty content element falls through to the summary', async () => {
+    const atom = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>t</title>
+      <entry><title>C</title><link href="https://e.com/c"/><id>c</id><content></content><summary>The summary.</summary></entry></feed>`;
+    expect((await readFeed(source, atom)).entries.map((e) => e.body)).toEqual(['The summary.']);
+    const rss = `<?xml version="1.0"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>t</title>
+      <item><title>A</title><link>https://e.com/a</link><content:encoded></content:encoded><description>The description.</description></item></channel></rss>`;
+    expect((await readFeed({ ...source, fullText: true }, rss)).entries.map((e) => e.body)).toEqual(['The description.']);
+  });
+
   it('skips links that are not http(s)', async () => {
     const feed = `<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>
       <item><title>Bad</title><link>javascript:alert(1)</link><description>Body.</description></item></channel></rss>`;

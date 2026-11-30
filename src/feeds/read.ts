@@ -36,9 +36,10 @@ export async function readFeed(
   for (const entry of feed.items) {
     const url = entry.link?.trim();
     const headline = cleanText(entry.title ?? '', maxChars);
+    // || not ??: an empty element (e.g. <content></content>) falls through to the next field.
     const raw = source.fullText
-      ? (entry.contentEncoded ?? entry.content ?? entry.summary ?? entry.contentSnippet ?? '')
-      : (entry.content ?? entry.summary ?? entry.contentEncoded ?? entry.contentSnippet ?? '');
+      ? entry.contentEncoded || entry.content || entry.summary || entry.contentSnippet || ''
+      : entry.content || entry.summary || entry.contentEncoded || entry.contentSnippet || '';
     const body = cleanText(raw, maxChars);
     if (!url || !isHttpUrl(url) || !headline || !body) {
       skipped++;

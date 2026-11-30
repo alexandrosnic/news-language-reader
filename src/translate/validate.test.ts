@@ -151,6 +151,35 @@ describe('toRecord', () => {
       expect(r).toEqual([['R'], ['B']]);
     });
 
+    it('single typographic quotes: an apostrophe inside a word neither opens nor closes', () => {
+      const r = run(
+        ['He said ‘I don’t trust the government’ and left.'],
+        [[cand('government', { lemma: 'G' }), cand('left', { lemma: 'L' })]],
+      );
+      expect(r).toEqual([['L']]);
+    });
+
+    it("straight single quotes count as a quotation; bank's does not", () => {
+      const r = run(
+        ["The bank's chief said 'I don't trust the government' and left."],
+        [[cand('chief', { lemma: 'C' }), cand('government', { lemma: 'G' }), cand('left', { lemma: 'L' })]],
+      );
+      expect(r).toEqual([['C', 'L']]);
+    });
+
+    it("apostrophes alone open nothing: the students' plan, the bank's chief", () => {
+      const r = run(
+        ["The students' plan and the bank's chief agreed."],
+        [[cand('plan', { lemma: 'P' }), cand('chief', { lemma: 'C' }), cand('agreed', { lemma: 'A' })]],
+      );
+      expect(r).toEqual([['P', 'C', 'A']]);
+    });
+
+    it('German „…“ quotations are protected', () => {
+      const r = run(['Er sagte „die Regierung lügt“ und ging.'], [[cand('Regierung', { lemma: 'R' }), cand('ging', { lemma: 'G' })]]);
+      expect(r).toEqual([['G']]);
+    });
+
     it('drops a candidate straddling a quotation boundary', () => {
       const r = run(['He said "rates will rise" soon.'], [[cand('said "rates', { lemma: 'X' }), cand('soon', { lemma: 'Y' })]]);
       expect(r).toEqual([['Y']]);

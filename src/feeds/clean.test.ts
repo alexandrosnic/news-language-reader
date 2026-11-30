@@ -12,5 +12,13 @@ describe('cleanText', () => {
     expect(cleanText('caf&eacute; M&uuml;ller &mdash; wait&hellip; it&rsquo;s &#8364;5 &#x41; &amp;lt;', 100)).toBe(
       'café Müller — wait… it’s €5 A &lt;',
     ));
+  it('inline tags vanish without leaving a space before punctuation', () =>
+    expect(cleanText('Visit <a href="x">Paris</a>, France. It is <b>large</b>.', 200)).toBe(
+      'Visit Paris, France. It is large.',
+    ));
+  it('block tags become a space', () =>
+    expect(
+      cleanText('<p>One.</p><p>Two.</p><ul><li>Three</li><li>Four</li></ul>Five<br>Six<br/>Seven<div>Eight</div><h2>Nine</h2><blockquote>Ten</blockquote><table><tr><td>A</td></tr><tr><td>B</td></tr></table>', 300),
+    ).toBe('One. Two. Three Four Five Six Seven Eight Nine Ten A B'));
   it('whitespace only becomes empty', () => expect(cleanText(' <br/> \n', 100)).toBe(''));
 });

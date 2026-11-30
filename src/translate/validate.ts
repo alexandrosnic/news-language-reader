@@ -21,11 +21,22 @@ function findOccurrence(source: string, text: string, occurrence: number): numbe
   return -1;
 }
 
+const CLOSERS: Record<string, string> = { '“': '”', '«': '»', '„': '“', '‘': '’', "'": "'" };
+
+// Next `mark` from `from`; a single-quote closer must not be followed by a letter or digit
+// (so the apostrophe in don’t or bank's is never the end of a quotation).
+function closeOf(source: string, mark: string, from: number, single: boolean): number {
+  for (let j = source.indexOf(mark, from); j !== -1; j = source.indexOf(mark, j + 1)) {
+    if (!single || !isWordChar(source[j + 1])) return j;
+  }
+  return -1;
+}
+
 // [openIndex, closeIndex] of each pair of quotation marks. An unpaired mark opens nothing.
+// A single quote (‘ or ') opens only when not preceded by a letter or digit.
 function quotedRanges(source: string): [number, number][] {
   const ranges: [number, number][] = [];
   const straight: number[] = [];
-  const closers: Record<string, string> = { '“': '”', '‘': '’', '«': '»' };
   for (let i = 0; i < source.length; i++) {
     const c = source[i];
     if (c === '"') {
@@ -34,9 +45,10 @@ function quotedRanges(source: string): [number, number][] {
         ranges.push([straight[0], straight[1]]);
         straight.length = 0;
       }
-    } else if (c in closers) {
-      if (c === '‘' && isWordChar(source[i - 1])) continue;
-      const close = source.indexOf(closers[c], i + 1);
+    } else if (c in CLOSERS) {
+      const single = c === '‘' || c === "'";
+      if (single && isWordChar(source[i - 1])) continue;
+      const close = closeOf(source, CLOSERS[c], i + 1, single);
       if (close !== -1) {
         ranges.push([i, close]);
         i = close;

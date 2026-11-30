@@ -1,8 +1,12 @@
 import { createHash } from 'node:crypto';
 import { decodeHTML } from 'entities';
 
+const BLOCK_TAG = /<\/?(?:p|br|div|li|h[1-6]|blockquote|tr)\b[^>]*>/gi;
+
 export function cleanText(html: string, maxChars: number): string {
-  const text = decodeHTML(html.replace(/<[^>]*>/g, ' '))
+  // Block-level tags separate words; inline tags (a, b, em, span, ...) sit inside them.
+  const stripped = html.replace(BLOCK_TAG, ' ').replace(/<[^>]*>/g, '');
+  const text = decodeHTML(stripped)
     .replace(/\s+/g, ' ')
     .trim();
   if (text.length <= maxChars) return text;
