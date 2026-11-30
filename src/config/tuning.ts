@@ -1,0 +1,11 @@
+export const NEW_PER_SENTENCE = 1;
+export const NEW_PER_ITEM = 5;
+export const OFFERED_POOL_LIMIT = 20;
+export const FLIP_THRESHOLD = 0.8;
+export const LADDER_DAYS = [1, 3, 7, 16, 35, 75];
+export const KNOWN_GAP_DAYS = 60;
+export const FEED_INTERVAL_MINUTES = 15;
+export const ITEMS_PER_SOURCE_PER_DAY = 30;
+export const ACTIVE_READER_DAYS = 14;
+export const MAX_SUMMARY_CHARS = 1500;
+export const MAX_FULLTEXT_CHARS = 6000;
