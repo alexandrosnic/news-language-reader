@@ -80,3 +80,7 @@
 - **Access (M3, M4).** A chosen source that is unknown or no longer approved is hidden by `getFeed` and `viewItem`. `recordVerdict` accepts only words that already have a state (`WordNotOffered` -> 404) and throws `NoProfile` (-> 409).
 - **Test infrastructure (M5).** `npm run e2e` uses its own database `nlr_e2e` (`DATABASE_URL_E2E`, created and migrated by `e2e/globalSetup.ts`); `npm test` holds an advisory lock so a second concurrent run stops at once with a message.
 - **Consistency (M6).** One freshness predicate (`needsTranslation`, `src/translate/budget.ts`); one UUID pattern (`src/reader/ids.ts`); `FEED_PAGE_SIZE`, `FEED_FETCH_TIMEOUT_MS`, `CAP_WINDOW_HOURS`, `MODEL_MAX_OUTPUT_TOKENS` in tuning; `src/db/client.ts` imports without `DATABASE_URL` and fails at first use with a clear message; feed fetches (`fetchFeed`) use a timeout and a generic User-Agent; README gains `npm install` and logs cron output outside the repository.
+
+## Licence
+
+- Added the MIT licence (`LICENSE`, and `license` in `package.json`). The word-frequency lists under `data/frequency/` keep their own CC BY-SA 4.0 licence, recorded in `data/frequency/LICENCE.md`.
